@@ -20,10 +20,7 @@ typedef ::CATTRLIB_POINTERX POINTERX;
 
 /** An executable reference bound to an optional context. */
 typedef ::CATTRLIB_SUBSCRIBER SUBSCRIBER;
-/**
- * An ordered collection of subscribers. Owns its Array; borrows contexts. Serialize mutation
- * against invocation.
- */
+/** An ordered collection of subscribers. Owns its Array; borrows contexts. Serialize mutation against invocation. */
 typedef ::CATTRLIB_EVENT EVENT;
 
 /* -------------------------------------------------------------------------------------------------
@@ -34,10 +31,7 @@ typedef ::CATTRLIB_EVENT EVENT;
 typedef ::CATTRLIB_PROCESS PROCESS;
 /** A path of execution within a process. Owns its state; borrows its process and arguments. */
 typedef ::CATTRLIB_THREAD THREAD;
-/**
- * Selects work for an associated thread. Owns its events and storage; borrows the thread. Change
- * subscriptions only at quiescence.
- */
+/** Selects work for an associated thread. Owns its events and storage; borrows the thread. Change subscriptions only at quiescence. */
 typedef ::CATTRLIB_DISPATCHER DISPATCHER;
 
 /* -------------------------------------------------------------------------------------------------
@@ -49,10 +43,7 @@ inline void event_init(EVENT* event) {
     ::cattr_event_init(event);
 }
 
-/**
- * Append a subscriber, allowing duplicates. Requires a live context and a void (POINTERW,
- * POINTERW) function.
- */
+/** Append a subscriber, allowing duplicates. Requires a live context and a void (POINTERW, POINTERW) function. */
 inline RESULT event_subscribe(EVENT* event, POINTERX operation, POINTERW context) {
     return ::cattr_event_subscribe(event, operation, context);
 }
@@ -62,10 +53,7 @@ inline BOOL event_unsubscribe(EVENT* event, POINTERX operation, POINTERW context
     return ::cattr_event_unsubscribe(event, operation, context);
 }
 
-/**
- * Invoke subscribers in order on the calling thread. Handlers must return normally; do not modify
- * the event.
- */
+/** Invoke subscribers in order on the calling thread. Handlers must return normally; do not modify the event. */
 inline void event_invoke(EVENT* event, POINTERW arguments) {
     ::cattr_event_invoke(event, arguments);
 }
@@ -98,10 +86,7 @@ inline RESULT process_free(PROCESS* process) {
  * C++ API :: THREAD OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/**
- * Establish a thread in the current process. Entry is a void (POINTERW) function that returns
- * normally.
- */
+/** Establish a thread in the current process. Entry is a void (POINTERW) function that returns normally. */
 inline RESULT thread_create(THREAD* thread, PROCESS* process, POINTERX entry, POINTERW arguments) {
     return ::cattr_thread_create(thread, process, entry, arguments);
 }
@@ -135,18 +120,12 @@ inline RESULT thread_free(THREAD* thread) {
  * C++ API :: DISPATCHER OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/**
- * Create a dispatcher with nonzero capacity. A null rule selects FIFO; custom rules must return a
- * pending member without reentry.
- */
+/** Create a dispatcher with nonzero capacity. A null rule selects FIFO; custom rules must return a pending member without reentry. */
 inline RESULT dispatcher_create(DISPATCHER* dispatcher, THREAD* thread, POINTER (*rule)(const SET*), NUINT capacity) {
     return ::cattr_dispatcher_create(dispatcher, thread, rule, capacity);
 }
 
-/**
- * Submit work. Awaited submission requires another thread; timeout is in milliseconds. Keep
- * arguments live through execution or cancellation.
- */
+/** Submit work. Awaited submission requires another thread; timeout is in milliseconds. Keep arguments live through execution or cancellation. */
 inline RESULT dispatcher_submit(
     DISPATCHER* dispatcher,
     POINTERX operation,

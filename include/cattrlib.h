@@ -48,10 +48,7 @@ typedef struct CATTRLIB_SUBSCRIBER {
     CATMMLIB_POINTERW context;
 } CATTRLIB_SUBSCRIBER;
 
-/**
- * An ordered collection of subscribers. Owns its Array; borrows contexts. Serialize mutation
- * against invocation.
- */
+/** An ordered collection of subscribers. Owns its Array; borrows contexts. Serialize mutation against invocation. */
 typedef struct CATTRLIB_EVENT {
     CATRLLIB_ARRAY subscribers;
 } CATTRLIB_EVENT;
@@ -73,10 +70,7 @@ typedef struct CATTRLIB_THREAD {
     CATMMLIB_POINTERW state;
 } CATTRLIB_THREAD;
 
-/**
- * Selects work for an associated thread. Owns its events and storage; borrows the thread. Change
- * subscriptions only at quiescence.
- */
+/** Selects work for an associated thread. Owns its events and storage; borrows the thread. Change subscriptions only at quiescence. */
 typedef struct CATTRLIB_DISPATCHER {
     CATTRLIB_THREAD* thread;
     CATRLLIB_SET work;
@@ -96,10 +90,7 @@ typedef struct CATTRLIB_DISPATCHER {
 /** Initialize unused event storage without allocation. */
 CATTRLIB_API void cattr_event_init(CATTRLIB_EVENT* event);
 
-/**
- * Append a subscriber, allowing duplicates. Requires a live context and a void
- * (CATMMLIB_POINTERW, CATMMLIB_POINTERW) function.
- */
+/** Append a subscriber, allowing duplicates. Requires a live context and a void (CATMMLIB_POINTERW, CATMMLIB_POINTERW) function. */
 CATTRLIB_API CATALYST_RESULT cattr_event_subscribe(
     CATTRLIB_EVENT* event,
     CATTRLIB_POINTERX operation,
@@ -113,10 +104,7 @@ CATTRLIB_API CATALYST_BOOL cattr_event_unsubscribe(
     CATMMLIB_POINTERW context
 );
 
-/**
- * Invoke subscribers in order on the calling thread. Handlers must return normally; do not modify
- * the event.
- */
+/** Invoke subscribers in order on the calling thread. Handlers must return normally; do not modify the event. */
 CATTRLIB_API void cattr_event_invoke(CATTRLIB_EVENT* event, CATMMLIB_POINTERW arguments);
 
 /** Release event storage for reuse; failure retains ownership. */
@@ -139,10 +127,7 @@ CATTRLIB_API CATALYST_RESULT cattr_process_free(CATTRLIB_PROCESS* process);
  * C API :: THREAD OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/**
- * Establish a thread in the current process. Entry is a void (CATMMLIB_POINTERW) function that
- * returns normally.
- */
+/** Establish a thread in the current process. Entry is a void (CATMMLIB_POINTERW) function that returns normally. */
 CATTRLIB_API CATALYST_RESULT cattr_thread_create(
     CATTRLIB_THREAD* thread,
     CATTRLIB_PROCESS* process,
@@ -169,10 +154,7 @@ CATTRLIB_API CATALYST_RESULT cattr_thread_free(CATTRLIB_THREAD* thread);
  * C API :: DISPATCHER OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/**
- * Create a dispatcher with nonzero capacity. A null rule selects FIFO; custom rules must return a
- * pending member without reentry.
- */
+/** Create a dispatcher with nonzero capacity. A null rule selects FIFO; custom rules must return a pending member without reentry. */
 CATTRLIB_API CATALYST_RESULT cattr_dispatcher_create(
     CATTRLIB_DISPATCHER* dispatcher,
     CATTRLIB_THREAD* thread,
@@ -180,10 +162,7 @@ CATTRLIB_API CATALYST_RESULT cattr_dispatcher_create(
     CATALYST_NUINT capacity
 );
 
-/**
- * Submit work. Awaited submission requires another thread; timeout is in milliseconds. Keep
- * arguments live through execution or cancellation.
- */
+/** Submit work. Awaited submission requires another thread; timeout is in milliseconds. Keep arguments live through execution or cancellation. */
 CATTRLIB_API CATALYST_RESULT cattr_dispatcher_submit(
     CATTRLIB_DISPATCHER* dispatcher,
     CATTRLIB_POINTERX operation,
