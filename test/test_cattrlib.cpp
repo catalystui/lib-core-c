@@ -289,6 +289,46 @@ static void cancel_worker(POINTERW arguments) {
     }
 }
 
+/* Separate contexts avoid sharing mutable counters between event types.
+ * Tests below assign each context a single emitting thread and read it only
+ * after synchronous completion or join. */
+struct DISPATCH_EVENT_COUNT {
+    DISPATCHER* dispatcher;
+    BYTE calls;
+    BOOL valid;
+};
+
+static void count_dispatch_event(POINTERW context, POINTERW arguments) {
+    DISPATCH_EVENT_COUNT* count = (DISPATCH_EVENT_COUNT*) context;
+    if (arguments != count->dispatcher) count->valid = FALSE;
+    // Querying the dispatcher from the hook must not deadlock.
+    dispatcher_count(count->dispatcher);
+    ++count->calls;
+}
+
+static BOOL subscribe_dispatch_counts(int* failed, DISPATCHER* dispatcher, DISPATCH_EVENT_COUNT* counts) {
+    EVENT* events[] = { &dispatcher->submitted, &dispatcher->executing, &dispatcher->executed,
+        &dispatcher->cancelled, &dispatcher->closed };
+    BOOL success = TRUE;
+    for (BYTE i = 0; i < (BYTE) 5; ++i) {
+        counts[i].dispatcher = dispatcher;
+        counts[i].calls = 0;
+        counts[i].valid = TRUE;
+        if (!check(failed, status_code_is_success(event_subscribe(events[i], (POINTERX) count_dispatch_event,
+                &counts[i]).status), "subscribe cross-thread event")) success = FALSE;
+    }
+    return success;
+}
+
+static BOOL dispatch_counts_match(const DISPATCH_EVENT_COUNT* counts, BYTE submitted, BYTE executing,
+        BYTE executed, BYTE cancelled, BYTE closed) {
+    const BYTE expected[] = { submitted, executing, executed, cancelled, closed };
+    for (BYTE i = 0; i < (BYTE) 5; ++i) {
+        if (!counts[i].valid || counts[i].calls != expected[i]) return FALSE;
+    }
+    return TRUE;
+}
+
 static BOOL test_cancel(int* failed, PROCESS* process, POINTER (*rule)(const SET*)) {
     std::printf("\nAwaited cancellation\n");
     THREAD thread;
@@ -309,6 +349,8 @@ static BOOL test_cancel(int* failed, PROCESS* process, POINTER (*rule)(const SET
         thread_free(&thread);
         return TRUE;
     }
+    DISPATCH_EVENT_COUNT event_counts[5];
+    BOOL subscribed = subscribe_dispatch_counts(failed, &dispatcher, event_counts);
     result = thread_start(&thread);
     if (check(failed, matches(result, STATUS_CODE_SUCCESS, 0x06, 0x03), "start cancellation thread")) {
         check(failed, matches(dispatcher_submit(&dispatcher, (POINTERX) increment, &state, TRUE, 5000),
@@ -316,6 +358,8 @@ static BOOL test_cancel(int* failed, PROCESS* process, POINTER (*rule)(const SET
         if (!check(failed, matches(thread_wait(&thread), STATUS_CODE_SUCCESS, 0x07, 0x04), "join cancellation thread")) return FALSE;
         check(failed, matches(state.outcome, STATUS_CODE_SUCCESS, 0x0F, 0x02), "worker closed dispatcher");
         check(failed, dispatcher_count(&dispatcher) == 0 && state.executed == 0, "cancelled invocation never executed");
+        if (subscribed) check(failed, dispatch_counts_match(event_counts, 1, 0, 0, 1, 1),
+            "awaited close emits one admission, cancellation and close notification");
     }
     check(failed, status_code_is_success(dispatcher_close(&dispatcher).status), "ensure dispatcher closed");
     check(failed, matches(dispatcher_free(&dispatcher), STATUS_CODE_SUCCESS, 0x10, 0x08), "free cancellation dispatcher");
@@ -681,8 +725,12 @@ int main() {
         return 1;
     }
 
+    DISPATCH_EVENT_COUNT event_counts[5];
+    BOOL subscribed = subscribe_dispatch_counts(&failed, &dispatcher, event_counts);
     check(&failed, matches(dispatcher_submit(&dispatcher, (POINTERX) increment, &state, TRUE, 0),
         STATUS_CODE_ERROR_TIMEOUT, 0x0B, 0x06), "pending synchronous timeout");
+    if (subscribed) check(&failed, dispatch_counts_match(event_counts, 1, 0, 0, 1, 0),
+        "zero-timeout admission and cancellation events");
     check(&failed, dispatcher_count(&dispatcher) == 0, "timeout removes invocation");
     check(&failed, matches(dispatcher_submit(&dispatcher, (POINTERX) increment, &state, FALSE, 0),
         STATUS_CODE_SUCCESS, 0x0B, 0x05), "first submission");
@@ -695,11 +743,15 @@ int main() {
         /* FIFO ensures this awaited callback follows both asynchronous ones. */
         check(&failed, matches(dispatcher_submit(&dispatcher, (POINTERX) increment, &state, TRUE, 5000),
             STATUS_CODE_SUCCESS, 0x0B, 0x09), "await third submission");
+        if (subscribed) check(&failed, dispatch_counts_match(event_counts, 4, 3, 3, 1, 0),
+            "awaited completion includes executed notification");
         check(&failed, matches(dispatcher_close(&dispatcher), STATUS_CODE_SUCCESS, 0x0F, 0x02), "close dispatcher");
         result = thread_wait(&thread);
         if (!check(&failed, matches(result, STATUS_CODE_SUCCESS, 0x07, 0x04), "join thread")) return 1;
         check(&failed, state.identity, "worker sees published identity");
         check(&failed, state.executed == 3, "all three invocations executed");
+        if (subscribed) check(&failed, dispatch_counts_match(event_counts, 4, 3, 3, 1, 1),
+            "cross-thread dispatcher lifecycle notifications");
         check(&failed, matches(state.outcome, STATUS_CODE_ERROR_INTERRUPTED, 0x0D, 0x03)
             || matches(state.outcome, STATUS_CODE_ERROR_INTERRUPTED, 0x0E, 0x02), "close wakes worker");
         check(&failed, matches(thread_wait(&thread), STATUS_CODE_SUCCESS_NOOP, 0x07, 0x01), "repeat join");
