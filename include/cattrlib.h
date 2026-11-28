@@ -28,6 +28,21 @@ extern "C" {
 typedef void (*CATTRLIB_POINTERX)(void);
 
 /* -------------------------------------------------------------------------------------------------
+ * C API :: EVENTS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** A reference to executable instructions bound to an optional context. */
+typedef struct CATTRLIB_SUBSCRIBER {
+    CATTRLIB_POINTERX operation;
+    CATMMLIB_POINTERW context;
+} CATTRLIB_SUBSCRIBER;
+
+/** An ordered collection of subscribers invoked upon an occurrence. */
+typedef struct CATTRLIB_EVENT {
+    CATRLLIB_ARRAY subscribers;
+} CATTRLIB_EVENT;
+
+/* -------------------------------------------------------------------------------------------------
  * C API :: THREADING STRUCTURES
  * ------------------------------------------------------------------------------------------------- */
 
@@ -51,6 +66,25 @@ typedef struct CATTRLIB_DISPATCHER {
     CATMMLIB_POINTER (*rule)(const CATRLLIB_SET*);
     CATMMLIB_POINTERW state;
 } CATTRLIB_DISPATCHER;
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: EVENT OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an empty event. */
+CATTRLIB_API void cattr_event_init(CATTRLIB_EVENT* event);
+
+/** Append a subscriber to an event. Operation must reference a void (CATMMLIB_POINTERW, CATMMLIB_POINTERW) function. Duplicate subscriptions are permitted. */
+CATTRLIB_API CATALYST_RESULT cattr_event_subscribe(CATTRLIB_EVENT* event, CATTRLIB_POINTERX operation, CATMMLIB_POINTERW context);
+
+/** Remove the last subscriber matching the executable reference and context. Return true if a subscriber was removed. */
+CATTRLIB_API CATALYST_BOOL cattr_event_unsubscribe(CATTRLIB_EVENT* event, CATTRLIB_POINTERX operation, CATMMLIB_POINTERW context);
+
+/** Execute each subscriber in subscription order on the invoking thread, passing its context and the invocation arguments. Subscribers must return normally. */
+CATTRLIB_API void cattr_event_invoke(CATTRLIB_EVENT* event, CATMMLIB_POINTERW arguments);
+
+/** Release the resources associated with an event. */
+CATTRLIB_API CATALYST_RESULT cattr_event_free(CATTRLIB_EVENT* event);
 
 /* -------------------------------------------------------------------------------------------------
  * C API :: PROCESS OPERATIONS

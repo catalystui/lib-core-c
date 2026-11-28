@@ -13,6 +13,15 @@ namespace catalyst {
 typedef ::CATTRLIB_POINTERX POINTERX;
 
 /* -------------------------------------------------------------------------------------------------
+ * C++ API :: EVENTS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** A reference to executable instructions bound to an optional context. */
+typedef ::CATTRLIB_SUBSCRIBER SUBSCRIBER;
+/** An ordered collection of subscribers invoked upon an occurrence. */
+typedef ::CATTRLIB_EVENT EVENT;
+
+/* -------------------------------------------------------------------------------------------------
  * C++ API :: THREADING STRUCTURES
  * ------------------------------------------------------------------------------------------------- */
 
@@ -22,6 +31,35 @@ typedef ::CATTRLIB_PROCESS PROCESS;
 typedef ::CATTRLIB_THREAD THREAD;
 /** A mechanism which selects work for execution on an associated thread. Owns its internal storage; borrows the thread until free. Do not copy or mutate an initialized dispatcher. Before its thread stops servicing work, close admission if other callers may still submit or wait. The caller coordinates thread startup and shutdown. */
 typedef ::CATTRLIB_DISPATCHER DISPATCHER;
+
+/* -------------------------------------------------------------------------------------------------
+ * C++ API :: EVENT OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an empty event. */
+inline void event_init(EVENT* event) {
+    ::cattr_event_init(event);
+}
+
+/** Append a subscriber to an event. Operation must reference a void (CATMMLIB_POINTERW, CATMMLIB_POINTERW) function. Duplicate subscriptions are permitted. */
+inline RESULT event_subscribe(EVENT* event, POINTERX operation, POINTERW context) {
+    return ::cattr_event_subscribe(event, operation, context);
+}
+
+/** Remove the last subscriber matching the executable reference and context. Return true if a subscriber was removed. */
+inline BOOL event_unsubscribe(EVENT* event, POINTERX operation, POINTERW context) {
+    return ::cattr_event_unsubscribe(event, operation, context);
+}
+
+/** Execute each subscriber in subscription order on the invoking thread, passing its context and the invocation arguments. Subscribers must return normally. */
+inline void event_invoke(EVENT* event, POINTERW arguments) {
+    ::cattr_event_invoke(event, arguments);
+}
+
+/** Release the resources associated with an event. */
+inline RESULT event_free(EVENT* event) {
+    return ::cattr_event_free(event);
+}
 
 /* -------------------------------------------------------------------------------------------------
  * C++ API :: PROCESS OPERATIONS
