@@ -1,6 +1,6 @@
 # CATTRLIB
 
-Provides Process, Thread, and Dispatcher operations for execution and work selection.
+Provides Event, Process, Thread and Dispatcher operations for notification, execution and work selection.
 
 **C Header:** `cattrlib.h`  
 **C++ Header:** `cattrlib.hpp`  
@@ -21,6 +21,8 @@ Provides Process, Thread, and Dispatcher operations for execution and work selec
 
 CATTRLIB implements Process, Thread and Dispatcher relationships from FRELSPEC. Shared execution bookkeeping uses Catalyst memory and collection operations; native execution and synchronization use POSIX on Linux and macOS or Win32 on Windows. CMake builds CATTRLIB for these targets. Other targets, including 8-bit systems without an implemented backend, do not currently provide CATTRLIB execution.
 
+Standalone Events own an ordered Array of subscribers and borrow subscriber contexts. They invoke synchronously on the calling thread and require no native event handle. Callers synchronize mutation against all access; concurrent invocation of an unchanged Event is permitted if subscriber contexts are synchronized. Do not change subscriptions or free an Event during invocation.
+
 Initialize unused storage only. Do not shallow-copy owning records, mutate their fields directly or separately release their allocations. Keep Process records live while Threads borrow them, and Thread records live while Dispatchers borrow them. Keep executable and argument storage valid through their documented lifetimes. Serialize lifecycle changes against external uses. Submission, counting, waiting, polling and closing synchronize internally on successfully initialized dispatchers.
 
 A dispatcher does not automatically start, join or service its thread. The associated thread calls wait and poll as needed. The caller closes admission before service ends if other callers may still submit or wait. Close does not establish quiescence; all access must cease before free. Entries and callbacks must return normally. Native cancellation, forced termination and cyclic awaited dependencies are outside the contract.
@@ -36,6 +38,8 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | Type | Meaning |
 | --- | --- |
 | [CATTRLIB_POINTERX](#cattrlib_pointerx) | Reference to executable instructions. |
+| [CATTRLIB_SUBSCRIBER](#cattrlib_subscriber) | Executable reference with optional context. |
+| [CATTRLIB_EVENT](#cattrlib_event) | Ordered collection of subscribers. |
 | [CATTRLIB_PROCESS](#cattrlib_process) | Bounded flow of execution. |
 | [CATTRLIB_THREAD](#cattrlib_thread) | Path of execution within a process. |
 | [CATTRLIB_DISPATCHER](#cattrlib_dispatcher) | Mechanism selecting work for a thread. |
@@ -46,6 +50,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 | Function | Behavior |
 | --- | --- |
+| [cattr_event_init](#cattr_event_init) | Initialize an empty Event. |
+| [cattr_event_subscribe](#cattr_event_subscribe) | Append a subscriber. |
+| [cattr_event_unsubscribe](#cattr_event_unsubscribe) | Remove the last matching subscriber. |
+| [cattr_event_invoke](#cattr_event_invoke) | Invoke all subscribers. |
+| [cattr_event_free](#cattr_event_free) | Release Event storage. |
 | [cattr_process_current](#cattr_process_current) | Capture current process identity. |
 | [cattr_process_equals](#cattr_process_equals) | Compare process identities. |
 | [cattr_process_free](#cattr_process_free) | Release process identity storage. |
@@ -74,13 +83,47 @@ Export/import annotation for CATTRLIB's C ABI. On Windows/Cygwin, `CATTRLIB_EXPO
 
 ### CATTRLIB_POINTERX
 
-Opaque function pointer, not a data pointer. Convert an actual `void (CATMMLIB_POINTERW)` function to this type for entry or submission; CATTRLIB converts it back before invocation. Do not call the converted reference directly.
+Opaque function pointer, not a data pointer. Convert an actual `void (CATMMLIB_POINTERW)` function for entry or submission, or `void (CATMMLIB_POINTERW, CATMMLIB_POINTERW)` for subscription, to this type. CATTRLIB converts it back before invocation. Do not call the converted reference directly.
 
 ```c
 typedef void (*CATTRLIB_POINTERX)(void);
 ```
 
 **C++ equivalent:** `catalyst::POINTERX`.
+
+### CATTRLIB_SUBSCRIBER
+
+An executable reference bound to an optional context.
+
+```c
+typedef struct CATTRLIB_SUBSCRIBER {
+    CATTRLIB_POINTERX operation;
+    CATMMLIB_POINTERW context;
+} CATTRLIB_SUBSCRIBER;
+```
+
+**Fields:**
+
+- `operation`: Borrowed executable reference to a function returning normally.  
+- `context`: Borrowed pointer supplied as the first callback argument; may be null.
+
+**C++ equivalent:** `catalyst::SUBSCRIBER`.
+
+### CATTRLIB_EVENT
+
+An ordered collection of subscribers invoked upon an occurrence. Owns its Array, not its subscribers' contexts.
+
+```c
+typedef struct CATTRLIB_EVENT {
+    CATRLLIB_ARRAY subscribers;
+} CATTRLIB_EVENT;
+```
+
+**Fields:**
+
+- `subscribers`: Owned Array of Subscriber records. Do not modify its storage directly.
+
+**C++ equivalent:** `catalyst::EVENT`.
 
 ### CATTRLIB_PROCESS
 
@@ -155,6 +198,120 @@ The dispatcher initializes and owns its five Events. Subscribe and unsubscribe o
 **C++ equivalent:** `catalyst::DISPATCHER`.
 
 ## Functions
+
+### cattr_event_init
+
+```c
+void cattr_event_init(CATTRLIB_EVENT* event);
+```
+
+Initialize an empty Event without allocating storage.
+
+**Parameters:**
+
+- `event`: Writable unused Event storage.
+
+**C++ equivalent:** `catalyst::event_init`.
+
+### cattr_event_subscribe
+
+```c
+CATALYST_RESULT cattr_event_subscribe(
+    CATTRLIB_EVENT* event,
+    CATTRLIB_POINTERX operation,
+    CATMMLIB_POINTERW context
+);
+```
+
+Append a subscriber, expanding capacity geometrically when needed, bounded by the representable allocation extent. Duplicate pairs are permitted. Failure preserves existing subscriptions.
+
+**Parameters:**
+
+- `event`: Initialized Event; no concurrent access.  
+- `operation`: Non-null reference to `void (CATMMLIB_POINTERW, CATMMLIB_POINTERW)`; must return normally.  
+- `context`: Borrowed pointer, optionally null; keep live through invocation.
+
+**C++ equivalent:** `catalyst::event_subscribe`.
+
+**Context:** `0x11`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x90110100` | `ERROR_BUFFER_OVERFLOW`: No representable spare slot | Reject growth | — |
+| `0x82110200` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Expand Array | — |
+| `0x84110200` | `ERROR_ACCESS_DENIED`: Allocation, release or cleanup denied | Expand Array | — |
+| `0x86110200` | `ERROR_SYSTEM_NOT_SUPPORTED`: Allocation configuration unsupported | Expand Array | — |
+| `0x90110200` | `ERROR_BUFFER_OVERFLOW`: Allocation extent unrepresentable | Expand Array | — |
+| `0x91110200` | `ERROR_ALLOCATION_FAILED`: Allocation or resize failed | Expand Array | — |
+| `0x82110284` | `ERROR_INVALID_STATE`: Dual cleanup failure | Expand Array | Other failure is `ERROR_ACCESS_DENIED` |
+| `0x84110282` | `ERROR_ACCESS_DENIED`: Dual cleanup failure | Expand Array | Other failure is `ERROR_INVALID_STATE` |
+| `0x00110300` | `SUCCESS` | Append subscriber | — |
+
+**See Also:** [catrl_array_expand](../catrllib/index.md#catrl_array_expand).
+
+### cattr_event_unsubscribe
+
+```c
+CATALYST_BOOL cattr_event_unsubscribe(
+    CATTRLIB_EVENT* event,
+    CATTRLIB_POINTERX operation,
+    CATMMLIB_POINTERW context
+);
+```
+
+Remove the last subscriber matching both references, preserving remaining order and capacity.
+
+**Parameters:**
+
+- `event`: Initialized Event; no concurrent access.  
+- `operation`: Executable reference to match.  
+- `context`: Context pointer to match, optionally null.
+
+**C++ equivalent:** `catalyst::event_unsubscribe`.
+
+**Returns:** `CATALYST_TRUE` if removed; otherwise `CATALYST_FALSE`.
+
+### cattr_event_invoke
+
+```c
+void cattr_event_invoke(CATTRLIB_EVENT* event, CATMMLIB_POINTERW arguments);
+```
+
+Execute every subscriber in subscription order on the invoking thread, without allocating or consuming subscriptions. Pass the registered context followed by invocation arguments. Empty invocation is a no-op. All handlers must return normally; no subscription mutation or release may occur during invocation.
+
+**Parameters:**
+
+- `event`: Initialized Event with stable subscriber storage.  
+- `arguments`: Borrowed pointer passed unchanged, optionally null if accepted by subscribers.
+
+**C++ equivalent:** `catalyst::event_invoke`.
+
+### cattr_event_free
+
+```c
+CATALYST_RESULT cattr_event_free(CATTRLIB_EVENT* event);
+```
+
+Release owned storage, leaving an empty reusable Event. Failure retains ownership for retry.
+
+**Parameters:**
+
+- `event`: Initialized Event with no active users, including already released storage.
+
+**C++ equivalent:** `catalyst::event_free`.
+
+**Context:** `0x12`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x01120100` | `SUCCESS_NOOP`: No allocation | Release Array | — |
+| `0x82120100` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Release Array | — |
+| `0x84120100` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release Array | — |
+| `0x00120100` | `SUCCESS` | Release Array | — |
 
 ### cattr_process_current
 

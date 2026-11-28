@@ -2,12 +2,9 @@
 
 using namespace catalyst;
 
-/* Threading contexts retain IDs 01-10; Event contexts use 11-12. Each public
- * reporting site has a distinct operation ID. Native failures retain their
- * status and detail at the public reporting boundary.
- * Objects own their state and may not be shallow-copied. Create/current
- * require unused storage; failed initialization permits free only.
- */
+/* Result contexts: Process/Thread/Dispatcher 01-10; Event 11-12.
+ * Keep dependency status/detail and assign a public reporting site.
+ * Create/current require unused storage; failed initialization permits free only. */
 
 static const BYTE THREAD_CREATED = 0;
 static const BYTE THREAD_STARTED = 1;
@@ -38,8 +35,10 @@ CATALYST_RESULT cattr_event_subscribe(EVENT* event, POINTERX operation, POINTERW
         NUINT capacity = subscribers->capacity;
         if (capacity == maximum) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x11, 0x01, 0);
         // Double without exceeding the representable byte extent.
-        NUINT target = capacity == 0 ? (NUINT) 1 :
-            (capacity > (NUINT) (maximum - capacity) ? maximum : (NUINT) (capacity + capacity));
+        NUINT target = 1;
+        if (capacity != 0) {
+            target = capacity > (NUINT) (maximum - capacity) ? maximum : (NUINT) (capacity + capacity);
+        }
         RESULT expand = catrl_array_expand(subscribers, target);
         if (!status_code_is_success(expand.status)) return RESULT(expand.status, 0x11, 0x02, expand.detail);
     }
@@ -50,10 +49,8 @@ CATALYST_RESULT cattr_event_subscribe(EVENT* event, POINTERX operation, POINTERW
     return RESULT(STATUS_CODE_SUCCESS, 0x11, 0x03, 0);
 }
 
-/* Read a fixed-size subscriber from initialized Array storage into an
- * aligned object. Use the compiler's constant-size byte copy where available;
- * the portable fallback retains CATMMLIB's representation-safe copy.
- * The source identifies one live subscriber and does not overlap output. */
+/* Copy one live subscriber into an aligned, non-overlapping object.
+ * Fixed-size compiler copies avoid generic transfer overhead. */
 static inline void cattr_event_read_subscriber(SUBSCRIBER* subscriber, const BYTE* source) {
 #if defined(__GNUC__) || defined(__clang__)
     __builtin_memcpy(subscriber, source, sizeof(SUBSCRIBER));
@@ -267,7 +264,12 @@ static CATTRLIB_INVOCATION* cattr_select(DISPATCHER* dispatcher) {
     return (CATTRLIB_INVOCATION*) identity;
 }
 
-CATALYST_RESULT cattr_dispatcher_create(DISPATCHER* dispatcher, THREAD* thread, POINTER (*rule)(const SET*), NUINT capacity) {
+CATALYST_RESULT cattr_dispatcher_create(
+    DISPATCHER* dispatcher,
+    THREAD* thread,
+    POINTER (*rule)(const SET*),
+    NUINT capacity
+) {
     dispatcher->thread = thread;
     dispatcher->rule = rule;
     dispatcher->state = 0;
@@ -310,11 +312,8 @@ struct CATTRLIB_SUBMISSION {
     POINTERW invocation;
 };
 
-/* Enter and return with the monitor held. Admit once, notify submitted
- * observers outside the monitor, then wait for execution to start (awaited)
- * or admission alone (asynchronous). Recheck the retained awaited record
- * after relocking. A single backend wait spans admission and pending work.
- */
+/* Enter and return locked. Admit once; notify outside the monitor.
+ * Awaited records remain owned by the submitter across notification. */
 static BOOL cattr_submission_ready(POINTERW arguments) {
     CATTRLIB_SUBMISSION* submission = (CATTRLIB_SUBMISSION*) arguments;
     DISPATCHER* dispatcher = submission->dispatcher;
@@ -339,10 +338,11 @@ static BOOL cattr_submission_ready(POINTERW arguments) {
             cattr_event_invoke(&dispatcher->submitted, dispatcher);
             cattr_platform_monitor_lock(dispatcher->state);
         }
-        /* An asynchronous record may already have been released/reused;
-         * only an awaited caller retains its record across notification. */
+        /* Asynchronous records may already have been released or reused. */
     }
-    return !submission->awaited || ((const CATTRLIB_INVOCATION*) submission->invocation)->stage != INVOCATION_PENDING ? TRUE : FALSE;
+    if (!submission->awaited) return TRUE;
+    const CATTRLIB_INVOCATION* invocation = (const CATTRLIB_INVOCATION*) submission->invocation;
+    return invocation->stage != INVOCATION_PENDING ? TRUE : FALSE;
 }
 
 /* An awaited running invocation cannot release its borrowed arguments until
@@ -351,7 +351,13 @@ static BOOL cattr_invocation_finished(POINTERW arguments) {
     return ((CATTRLIB_INVOCATION*) arguments)->stage != INVOCATION_RUNNING ? TRUE : FALSE;
 }
 
-CATALYST_RESULT cattr_dispatcher_submit(DISPATCHER* dispatcher, POINTERX operation, POINTERW arguments, BOOL wait, NUINT timeout) {
+CATALYST_RESULT cattr_dispatcher_submit(
+    DISPATCHER* dispatcher,
+    POINTERX operation,
+    POINTERW arguments,
+    BOOL wait,
+    NUINT timeout
+) {
     CATTRLIB_DISPATCHER_STATE* state = (CATTRLIB_DISPATCHER_STATE*) dispatcher->state;
     cattr_platform_monitor_lock(dispatcher->state);
     if (state->closed) {
@@ -536,9 +542,8 @@ CATALYST_RESULT cattr_dispatcher_close(DISPATCHER* dispatcher) {
     /* Pending records may already have been reclaimed by their awaiters.
      * Report each cancellation without borrowing any invocation record. */
     if (dispatcher->cancelled.subscribers.length != 0) {
-        while (cancelled != 0) {
+        for (; cancelled != 0; --cancelled) {
             cattr_event_invoke(&dispatcher->cancelled, dispatcher);
-            --cancelled;
         }
     }
     cattr_event_invoke(&dispatcher->closed, dispatcher);

@@ -33,20 +33,14 @@ CATTRLIB_PRIVATE CATALYST_BOOL cattr_platform_thread_equals(CATMMLIB_POINTER fir
 CATTRLIB_PRIVATE CATALYST_BOOL cattr_platform_thread_is_current(CATMMLIB_POINTER state);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_thread_free(CATMMLIB_POINTERW* state);
 
-/* A monitor serializes access and provides change notification. Lock acquires
- * exclusive ownership of a valid initialized monitor; unlock/notify require
- * ownership. Nonreporting lock operations require native invariants to hold.
- * Wait is entered and
- * returns locked, including on failure. Evaluate ready before blocking and
- * after every wake; true completes successfully. A predicate enters and
- * returns locked; submission admission may temporarily unlock to invoke
- * observers, then reacquire and reevaluate its retained state before return.
- * No predicate may wait on dispatcher progress. The timed native wait uses
- * one monotonic deadline after the initial predicate, including spurious wakes;
- * zero polls and NUINT_MAX waits indefinitely. Reevaluate before reporting
- * timeout. Notify wakes all waiters, which may have different predicates.
- * Free requires external quiescence; partial creation remains freeable.
- */
+/* Monitor operations require initialized native state. Unlock, notify and
+ * wait require ownership; wait returns locked even on failure.
+ * Evaluate readiness before blocking and after each wake, including timeout.
+ * Predicates return locked; admission may temporarily unlock for notification.
+ * Predicates must not wait on dispatcher progress.
+ * One monotonic deadline follows the initial predicate; zero polls and
+ * NUINT_MAX waits indefinitely. Notify wakes all waiters.
+ * Free requires quiescence; partial creation remains freeable. */
 /* A native monitor allocation begins with the portable dispatcher state.
  * Creation may leave partially initialized native storage on failure. */
 struct CATTRLIB_DISPATCHER_STATE {
