@@ -29,7 +29,7 @@ typedef ::CATTRLIB_EVENT EVENT;
 typedef ::CATTRLIB_PROCESS PROCESS;
 /** A path of execution contained within a process. Owns its state and borrows its process. Keep initialized objects and entry arguments live through execution and cleanup; do not copy or mutate them. */
 typedef ::CATTRLIB_THREAD THREAD;
-/** A mechanism which selects work for execution on an associated thread. Owns its internal storage; borrows the thread until free. Do not copy or mutate an initialized dispatcher. Before its thread stops servicing work, close admission if other callers may still submit or wait. The caller coordinates thread startup and shutdown. */
+/** A mechanism which selects work for execution on an associated thread. Owns its internal storage and events; borrows the thread until free. Do not copy or mutate its bookkeeping. Subscribe/unsubscribe only with all dispatcher operations quiescent; do not independently invoke or release its events. Event handlers receive the dispatcher as arguments, run outside the monitor, may overlap across threads, and must return normally without blocking on dispatcher progress. Close admission before the associated thread stops servicing work. */
 typedef ::CATTRLIB_DISPATCHER DISPATCHER;
 
 /* -------------------------------------------------------------------------------------------------
@@ -123,7 +123,7 @@ inline RESULT dispatcher_create(DISPATCHER* dispatcher, THREAD* thread, POINTER 
     return ::cattr_dispatcher_create(dispatcher, thread, rule, capacity);
 }
 
-/** Submit an independent invocation for execution. Operation must reference a void (CATMMLIB_POINTERW) function. On the associated thread, awaited submission is invalid and asynchronous admission is nonblocking. Callers must avoid cyclic awaited dependencies between execution threads. Timeout is milliseconds (zero polls, NUINT_MAX is indefinite), covering admission and the pending interval; once an awaited callback starts, it completes before return. Readiness observed on reacquiring the monitor wins a race with expiry; the timeout excludes acquiring the monitor. Arguments remain valid through execution or cancellation. Callbacks must return normally. */
+/** Submit an independent invocation for execution. Operation must reference a void (CATMMLIB_POINTERW) function. On the associated thread, awaited submission is invalid and asynchronous admission is nonblocking. Callers must avoid cyclic awaited dependencies between execution threads. Timeout is milliseconds (zero polls, NUINT_MAX is indefinite), covering admission and the pending interval; synchronous submitted handlers can extend the call, and initial admission handlers precede the timed native wait. Once an awaited callback starts, it and its executed handlers complete before return. Readiness observed on reacquiring the monitor wins a race with expiry; the timeout excludes acquiring the monitor. Arguments remain valid through execution or cancellation. Callbacks must return normally. */
 inline RESULT dispatcher_submit(DISPATCHER* dispatcher, POINTERX operation, POINTERW arguments, BOOL wait, NUINT timeout) {
     return ::cattr_dispatcher_submit(dispatcher, operation, arguments, wait, timeout);
 }

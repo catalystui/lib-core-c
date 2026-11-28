@@ -38,9 +38,11 @@ CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_thread_free(CATMMLIB_POINTERW* s
  * ownership. Nonreporting lock operations require native invariants to hold.
  * Wait is entered and
  * returns locked, including on failure. Evaluate ready before blocking and
- * after every wake; true completes successfully. The predicate may advance
- * shared state under the lock, but must not block or release the lock.
- * One monotonic deadline covers the entire call, including spurious wakes;
+ * after every wake; true completes successfully. A predicate enters and
+ * returns locked; submission admission may temporarily unlock to invoke
+ * observers, then reacquire and reevaluate its retained state before return.
+ * No predicate may wait on dispatcher progress. The timed native wait uses
+ * one monotonic deadline after the initial predicate, including spurious wakes;
  * zero polls and NUINT_MAX waits indefinitely. Reevaluate before reporting
  * timeout. Notify wakes all waiters, which may have different predicates.
  * Free requires external quiescence; partial creation remains freeable.

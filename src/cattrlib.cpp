@@ -272,6 +272,11 @@ CATALYST_RESULT cattr_dispatcher_create(DISPATCHER* dispatcher, THREAD* thread, 
     dispatcher->rule = rule;
     dispatcher->state = 0;
     catrl_set_init(&dispatcher->work, (NUINT) sizeof(POINTERW));
+    cattr_event_init(&dispatcher->submitted);
+    cattr_event_init(&dispatcher->executing);
+    cattr_event_init(&dispatcher->executed);
+    cattr_event_init(&dispatcher->cancelled);
+    cattr_event_init(&dispatcher->closed);
     if (capacity == 0) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x0A, 0x01, 3);
     RESULT monitor = cattr_platform_monitor_create(&dispatcher->state);
     CATTRLIB_DISPATCHER_STATE* state = (CATTRLIB_DISPATCHER_STATE*) dispatcher->state;
@@ -305,9 +310,10 @@ struct CATTRLIB_SUBMISSION {
     POINTERW invocation;
 };
 
-/* Monitor held. Admit once when a slot is available, then wait for execution
- * to start (awaited) or admission alone (asynchronous). A single backend
- * deadline spans both capacity and pending waits.
+/* Enter and return with the monitor held. Admit once, notify submitted
+ * observers outside the monitor, then wait for execution to start (awaited)
+ * or admission alone (asynchronous). Recheck the retained awaited record
+ * after relocking. A single backend wait spans admission and pending work.
  */
 static BOOL cattr_submission_ready(POINTERW arguments) {
     CATTRLIB_SUBMISSION* submission = (CATTRLIB_SUBMISSION*) arguments;
@@ -328,6 +334,13 @@ static BOOL cattr_submission_ready(POINTERW arguments) {
         if (dispatcher->rule == 0) catrl_queue_enqueue(&state->order, &submission->invocation);
         else catrl_set_add(&dispatcher->work, &submission->invocation);
         if (was_empty) cattr_platform_monitor_notify(dispatcher->state);
+        if (dispatcher->submitted.subscribers.length != 0) {
+            cattr_platform_monitor_unlock(dispatcher->state);
+            cattr_event_invoke(&dispatcher->submitted, dispatcher);
+            cattr_platform_monitor_lock(dispatcher->state);
+        }
+        /* An asynchronous record may already have been released/reused;
+         * only an awaited caller retains its record across notification. */
     }
     return !submission->awaited || ((const CATTRLIB_INVOCATION*) submission->invocation)->stage != INVOCATION_PENDING ? TRUE : FALSE;
 }
@@ -390,6 +403,7 @@ CATALYST_RESULT cattr_dispatcher_submit(DISPATCHER* dispatcher, POINTERX operati
         catrl_pool_release(&state->pool, invocation->index);
         if (was_full) cattr_platform_monitor_notify(dispatcher->state);
         cattr_platform_monitor_unlock(dispatcher->state);
+        cattr_event_invoke(&dispatcher->cancelled, dispatcher);
         return RESULT(admission.status, 0x0B, 0x06, admission.detail);
     }
     RESULT completion = admission;
@@ -473,7 +487,9 @@ CATALYST_RESULT cattr_dispatcher_poll(DISPATCHER* dispatcher) {
     /* Completion or the original deadline will wake the awaited caller.
      * Starting work does not release a pool slot. */
     cattr_platform_monitor_unlock(dispatcher->state);
+    cattr_event_invoke(&dispatcher->executing, dispatcher);
     ((void (*)(POINTERW)) invocation->operation)(invocation->arguments);
+    cattr_event_invoke(&dispatcher->executed, dispatcher);
     cattr_platform_monitor_lock(dispatcher->state);
     invocation->stage = INVOCATION_FINISHED;
     BOOL notify = invocation->awaited;
@@ -502,6 +518,7 @@ CATALYST_RESULT cattr_dispatcher_close(DISPATCHER* dispatcher) {
         return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x0F, 0x01, 0);
     }
     state->closed = TRUE;
+    NUINT cancelled = cattr_pending_count(dispatcher, state);
     if (dispatcher->rule == 0) {
         POINTERW identity;
         while (catrl_queue_dequeue(&state->order, &identity)) {
@@ -516,6 +533,15 @@ CATALYST_RESULT cattr_dispatcher_close(DISPATCHER* dispatcher) {
     }
     cattr_platform_monitor_notify(dispatcher->state);
     cattr_platform_monitor_unlock(dispatcher->state);
+    /* Pending records may already have been reclaimed by their awaiters.
+     * Report each cancellation without borrowing any invocation record. */
+    if (dispatcher->cancelled.subscribers.length != 0) {
+        while (cancelled != 0) {
+            cattr_event_invoke(&dispatcher->cancelled, dispatcher);
+            --cancelled;
+        }
+    }
+    cattr_event_invoke(&dispatcher->closed, dispatcher);
     return RESULT(STATUS_CODE_SUCCESS, 0x0F, 0x02, 0);
 }
 
@@ -534,6 +560,16 @@ CATALYST_RESULT cattr_dispatcher_free(DISPATCHER* dispatcher) {
     }
     RESULT pool = catrl_pool_free(&state->pool);
     if (!status_code_is_success(pool.status)) return RESULT(pool.status, 0x10, 0x06, pool.detail);
+    RESULT submitted = cattr_event_free(&dispatcher->submitted);
+    if (!status_code_is_success(submitted.status)) return RESULT(submitted.status, 0x10, 0x09, submitted.detail);
+    RESULT executing = cattr_event_free(&dispatcher->executing);
+    if (!status_code_is_success(executing.status)) return RESULT(executing.status, 0x10, 0x0A, executing.detail);
+    RESULT executed = cattr_event_free(&dispatcher->executed);
+    if (!status_code_is_success(executed.status)) return RESULT(executed.status, 0x10, 0x0B, executed.detail);
+    RESULT cancelled = cattr_event_free(&dispatcher->cancelled);
+    if (!status_code_is_success(cancelled.status)) return RESULT(cancelled.status, 0x10, 0x0C, cancelled.detail);
+    RESULT closed = cattr_event_free(&dispatcher->closed);
+    if (!status_code_is_success(closed.status)) return RESULT(closed.status, 0x10, 0x0D, closed.detail);
     RESULT release = cattr_platform_monitor_free(&dispatcher->state);
     if (!status_code_is_success(release.status)) return RESULT(release.status, 0x10, 0x03, release.detail);
     dispatcher->thread = 0;

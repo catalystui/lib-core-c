@@ -129,6 +129,11 @@ typedef struct CATTRLIB_DISPATCHER {
     CATTRLIB_THREAD* thread;
     CATRLLIB_SET work;
     CATMMLIB_POINTER (*rule)(const CATRLLIB_SET*);
+    CATTRLIB_EVENT submitted;
+    CATTRLIB_EVENT executing;
+    CATTRLIB_EVENT executed;
+    CATTRLIB_EVENT cancelled;
+    CATTRLIB_EVENT closed;
     CATMMLIB_POINTERW state;
 } CATTRLIB_DISPATCHER;
 ```
@@ -138,7 +143,14 @@ typedef struct CATTRLIB_DISPATCHER {
 - `thread`: Borrowed associated Thread, kept live through cleanup.  
 - `work`: Owned Set of opaque invocation references for a custom rule; empty and unallocated in FIFO mode.  
 - `rule`: Borrowed selection callback, or null for FIFO.  
+- `submitted`: Invoked by the submitting thread after each successful admission, before awaiting completion.  
+- `executing`: Invoked by the associated thread immediately before the selected callback.  
+- `executed`: Invoked by the associated thread after the callback returns, before completion is published.  
+- `cancelled`: Invoked once for each pending invocation removed without execution, on the cancelling thread (submission failure or close).  
+- `closed`: Invoked by the closing thread once, after close cancels pending work.  
 - `state`: Owned opaque monitor, Pool and FIFO bookkeeping.
+
+The dispatcher initializes and owns its five Events. Subscribe and unsubscribe only while all dispatcher operations are quiescent (including callbacks); do not separately invoke or free these events. Each subscriber receives its registered context and the dispatcher pointer as invocation arguments, not a reference to a particular work item. Handlers run synchronously outside the monitor and must return normally without waiting on dispatcher progress. They may query the dispatcher. Different threads may deliver notifications concurrently; no cross-thread delivery order is promised. Synchronize shared subscriber contexts as needed. Close notifications follow cancellation of the work removed by close.
 
 **C++ equivalent:** `catalyst::DISPATCHER`.
 
@@ -444,7 +456,7 @@ CATALYST_RESULT cattr_dispatcher_submit(CATTRLIB_DISPATCHER* dispatcher, CATTRLI
 
 Submit one independent invocation; identical operation/argument pairs remain separate. Asynchronous success means admission, not execution. Awaited success means normal completion. An awaited invocation still pending when the wait fails is removed; once running, the call waits for normal completion even if the original timeout expires or a native wait fails. Close cancels pending work, not running callbacks.
 
-Timeout covers admission and the pending interval, excluding monitor acquisition and execution after an awaited callback starts. Readiness after reacquiring the monitor wins a race with expiry. On the associated thread, awaited submission is invalid and asynchronous admission is nonblocking. Avoid cyclic awaited dependencies. Preserve asynchronously borrowed arguments through execution or cancellation; an awaited return ends the borrow. A native failure after execution starts does not imply that the callback did not execute.
+Timeout covers admission and the pending interval, excluding monitor acquisition and execution after an awaited callback starts. Synchronous submitted handlers may extend the call; initial admission handlers precede the timed native wait. Executed handlers finish before awaited completion is published. Readiness after reacquiring the monitor wins a race with expiry. On the associated thread, awaited submission is invalid and asynchronous admission is nonblocking. Avoid cyclic awaited dependencies. Preserve asynchronously borrowed arguments through execution or cancellation; an awaited return ends the borrow. A native failure after execution starts does not imply that the callback did not execute.
 
 **Parameters:**
 
@@ -611,7 +623,7 @@ Close admission, cancel pending work and wake waiters. Running callbacks continu
 CATALYST_RESULT cattr_dispatcher_free(CATTRLIB_DISPATCHER* dispatcher);
 ```
 
-Release the active pending collection, Pool and monitor. The caller establishes quiescence: close admission, allow all submissions, waits, polls and other accesses to return, then free. Failed creation may be freed directly. Failed cleanup permits only retrying free; previously released components remain released. Successful release of owned state clears thread, rule and state; null state is a no-op.
+Release the active pending collection, Pool, five owned events and monitor. The caller establishes quiescence: close admission, allow all submissions, waits, polls and other accesses to return, then free. Failed creation may be freed directly. Failed cleanup permits only retrying free; previously released components remain released. Successful release of owned state clears thread, rule and state; null state is a no-op.
 
 **Parameters:**
 
@@ -639,6 +651,16 @@ Release the active pending collection, Pool and monitor. The caller establishes 
 | `0x84100500` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release FIFO Queue | — |
 | `0x82100600` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Release invocation Pool | — |
 | `0x84100600` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release invocation Pool | — |
+| `0x82100900` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Release submitted event | — |
+| `0x84100900` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release submitted event | — |
+| `0x82100A00` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Release executing event | — |
+| `0x84100A00` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release executing event | — |
+| `0x82100B00` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Release executed event | — |
+| `0x84100B00` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release executed event | — |
+| `0x82100C00` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Release cancelled event | — |
+| `0x84100C00` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release cancelled event | — |
+| `0x82100D00` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Release closed event | — |
+| `0x84100D00` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release closed event | — |
 | `0x00100800` | `SUCCESS` | Clear ownership | — |
 
 **See Also:** [cattr_dispatcher_close](#cattr_dispatcher_close), [cattr_thread_wait](#cattr_thread_wait)

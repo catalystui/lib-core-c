@@ -59,11 +59,16 @@ typedef struct CATTRLIB_THREAD {
     CATMMLIB_POINTERW state;
 } CATTRLIB_THREAD;
 
-/** A mechanism which selects work for execution on an associated thread. Owns its internal storage; borrows the thread until free. Do not copy or mutate an initialized dispatcher. Before its thread stops servicing work, close admission if other callers may still submit or wait. The caller coordinates thread startup and shutdown. */
+/** A mechanism which selects work for execution on an associated thread. Owns its internal storage and events; borrows the thread until free. Do not copy or mutate its bookkeeping. Subscribe/unsubscribe only with all dispatcher operations quiescent; do not independently invoke or release its events. Event handlers receive the dispatcher as arguments, run outside the monitor, may overlap across threads, and must return normally without blocking on dispatcher progress. Close admission before the associated thread stops servicing work. */
 typedef struct CATTRLIB_DISPATCHER {
     CATTRLIB_THREAD* thread;
     CATRLLIB_SET work;
     CATMMLIB_POINTER (*rule)(const CATRLLIB_SET*);
+    CATTRLIB_EVENT submitted;
+    CATTRLIB_EVENT executing;
+    CATTRLIB_EVENT executed;
+    CATTRLIB_EVENT cancelled;
+    CATTRLIB_EVENT closed;
     CATMMLIB_POINTERW state;
 } CATTRLIB_DISPATCHER;
 
@@ -128,7 +133,7 @@ CATTRLIB_API CATALYST_RESULT cattr_thread_free(CATTRLIB_THREAD* thread);
 /** Establish a dispatcher with nonzero capacity and a dispatch rule. A null rule selects FIFO order using only the internal Queue. The work field is an empty, unallocated Set in FIFO mode; use dispatcher_count to obtain pending work in either mode. A custom rule receives a nonempty Set of opaque submission references and returns one member (not its storage address). It runs under the monitor and must not reenter the dispatcher or block on it. */
 CATTRLIB_API CATALYST_RESULT cattr_dispatcher_create(CATTRLIB_DISPATCHER* dispatcher, CATTRLIB_THREAD* thread, CATMMLIB_POINTER (*rule)(const CATRLLIB_SET*), CATALYST_NUINT capacity);
 
-/** Submit an independent invocation for execution. Operation must reference a void (CATMMLIB_POINTERW) function. On the associated thread, awaited submission is invalid and asynchronous admission is nonblocking. Callers must avoid cyclic awaited dependencies between execution threads. Timeout is milliseconds (zero polls, NUINT_MAX is indefinite), covering admission and the pending interval; once an awaited callback starts, it completes before return. Readiness observed on reacquiring the monitor wins a race with expiry; the timeout excludes acquiring the monitor. Arguments remain valid through execution or cancellation. Callbacks must return normally. */
+/** Submit an independent invocation for execution. Operation must reference a void (CATMMLIB_POINTERW) function. On the associated thread, awaited submission is invalid and asynchronous admission is nonblocking. Callers must avoid cyclic awaited dependencies between execution threads. Timeout is milliseconds (zero polls, NUINT_MAX is indefinite), covering admission and the pending interval; synchronous submitted handlers can extend the call, and initial admission handlers precede the timed native wait. Once an awaited callback starts, it and its executed handlers complete before return. Readiness observed on reacquiring the monitor wins a race with expiry; the timeout excludes acquiring the monitor. Arguments remain valid through execution or cancellation. Callbacks must return normally. */
 CATTRLIB_API CATALYST_RESULT cattr_dispatcher_submit(CATTRLIB_DISPATCHER* dispatcher, CATTRLIB_POINTERX operation, CATMMLIB_POINTERW arguments, CATALYST_BOOL wait, CATALYST_NUINT timeout);
 
 /** Inspect a live submission reference during a dispatch rule. Outputs its executable reference and borrowed arguments. */

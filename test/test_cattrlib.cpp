@@ -487,6 +487,109 @@ static BOOL test_invalid_rule(int* failed, PROCESS* process) {
     return TRUE;
 }
 
+/* Event handlers query count to exercise invocation outside the monitor.
+ * No subscription changes occur while dispatcher operations are active. */
+struct DISPATCH_EVENT_LOG {
+    DISPATCHER* dispatcher;
+    BYTE values[12];
+    BYTE length;
+    BOOL valid;
+};
+
+struct DISPATCH_EVENT_CONTEXT {
+    DISPATCH_EVENT_LOG* log;
+    BYTE value;
+};
+
+static void record_dispatch_event(POINTERW context, POINTERW arguments) {
+    DISPATCH_EVENT_CONTEXT* item = (DISPATCH_EVENT_CONTEXT*) context;
+    DISPATCH_EVENT_LOG* log = item->log;
+    if (arguments != log->dispatcher) {
+        log->valid = FALSE;
+        return;
+    }
+    NUINT pending = dispatcher_count(log->dispatcher);
+    if ((item->value == 1 && pending == 0) ||
+        (item->value == 5 && pending != 0)) log->valid = FALSE;
+    if (log->length < (BYTE) 12) log->values[log->length++] = item->value;
+    else log->valid = FALSE;
+}
+
+static void record_dispatch_work(POINTERW arguments) {
+    DISPATCH_EVENT_LOG* log = (DISPATCH_EVENT_LOG*) arguments;
+    if (log->length < (BYTE) 12) log->values[log->length++] = 6;
+    else log->valid = FALSE;
+}
+
+static void test_dispatcher_events(int* failed, PROCESS* process, POINTER (*rule)(const SET*)) {
+    std::printf("\nDispatcher events (%s)\n", rule == 0 ? "FIFO" : "custom");
+    THREAD current;
+    if (!check(failed, status_code_is_success(thread_current(&current, process).status), "capture event thread")) {
+        thread_free(&current);
+        return;
+    }
+    DISPATCHER dispatcher;
+    if (!check(failed, status_code_is_success(dispatcher_create(&dispatcher, &current, rule, 2).status),
+            "create event dispatcher")) {
+        dispatcher_free(&dispatcher);
+        thread_free(&current);
+        return;
+    }
+    DISPATCH_EVENT_LOG log;
+    log.dispatcher = &dispatcher;
+    log.length = 0;
+    log.valid = TRUE;
+    EVENT* events[] = { &dispatcher.submitted, &dispatcher.executing, &dispatcher.executed,
+        &dispatcher.cancelled, &dispatcher.closed };
+    DISPATCH_EVENT_CONTEXT contexts[5];
+    for (BYTE i = 0; i < (BYTE) 5; ++i) {
+        contexts[i].log = &log;
+        contexts[i].value = (BYTE) (i + (BYTE) 1);
+        if (!check(failed, events[i]->subscribers.length == 0 && events[i]->subscribers.capacity == 0,
+                "dispatcher event initialized") ||
+            !check(failed, status_code_is_success(event_subscribe(events[i], (POINTERX) record_dispatch_event,
+                &contexts[i]).status), "subscribe dispatcher event")) {
+            dispatcher_close(&dispatcher);
+            dispatcher_free(&dispatcher);
+            thread_free(&current);
+            return;
+        }
+    }
+    check(failed, dispatcher_poll(&dispatcher).status == STATUS_CODE_SUCCESS_NOOP, "empty poll has no events");
+    check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, TRUE, 0).status ==
+        STATUS_CODE_ERROR_INVALID_STATE, "rejected awaited submission has no events");
+    check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0).status ==
+        STATUS_CODE_SUCCESS, "accepted submission event");
+    if (rule == 0) {
+        check(failed, dispatcher_poll(&dispatcher).status == STATUS_CODE_SUCCESS, "execute one event work item");
+        check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0).status ==
+            STATUS_CODE_SUCCESS, "accept additional work");
+    } else {
+        check(failed, dispatcher_poll(&dispatcher).status == STATUS_CODE_ERROR_INVALID_STATE, "failed selection has no execution events");
+    }
+    check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0).status ==
+        STATUS_CODE_SUCCESS, "accept final work");
+    check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0).status ==
+        STATUS_CODE_ERROR_TIMEOUT, "full admission has no events");
+    check(failed, dispatcher_close(&dispatcher).status == STATUS_CODE_SUCCESS, "close cancels two work items");
+    check(failed, dispatcher_close(&dispatcher).status == STATUS_CODE_SUCCESS_NOOP, "repeat close has no events");
+    const BYTE fifo[] = { 1, 2, 6, 3, 1, 1, 4, 4, 5 };
+    const BYTE custom[] = { 1, 1, 4, 4, 5 };
+    const BYTE* expected = rule == 0 ? fifo : custom;
+    BYTE length = rule == 0 ? (BYTE) sizeof(fifo) : (BYTE) sizeof(custom);
+    BOOL valid = log.valid && log.length == length ? TRUE : FALSE;
+    for (BYTE i = 0; valid && i < length; ++i) {
+        if (log.values[i] != expected[i]) valid = FALSE;
+    }
+    check(failed, valid, "dispatcher event order, count and payload");
+    check(failed, dispatcher_free(&dispatcher).status == STATUS_CODE_SUCCESS, "free dispatcher event storage");
+    for (BYTE i = 0; i < (BYTE) 5; ++i) {
+        check(failed, events[i]->subscribers.data == 0 && events[i]->subscribers.length == 0 &&
+            events[i]->subscribers.capacity == 0, "dispatcher event released");
+    }
+    check(failed, status_code_is_success(thread_free(&current).status), "free event thread");
+}
+
 int main() {
     int failed = 0;
     test_events(&failed);
@@ -606,6 +709,8 @@ int main() {
     check(&failed, matches(dispatcher_free(&dispatcher), STATUS_CODE_SUCCESS, 0x10, 0x08), "release dispatcher");
     check(&failed, matches(thread_free(&thread), STATUS_CODE_SUCCESS, 0x09, 0x05), "release thread");
 
+    test_dispatcher_events(&failed, &process, 0);
+    test_dispatcher_events(&failed, &process, reject_selection);
     if (!test_order(&failed, &process, 0)) return 1;
     if (!test_order(&failed, &process, select_last)) return 1;
     if (!test_cancel(&failed, &process, 0)) return 1;
