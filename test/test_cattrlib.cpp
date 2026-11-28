@@ -741,9 +741,9 @@ int main() {
     result = thread_start(&thread);
     if (check(&failed, matches(result, STATUS_CODE_SUCCESS, 0x06, 0x03), "start thread")) {
         /* FIFO ensures this awaited callback follows both asynchronous ones. */
-        check(&failed, matches(dispatcher_submit(&dispatcher, (POINTERX) increment, &state, TRUE, 5000),
+        BOOL completed = check(&failed, matches(dispatcher_submit(&dispatcher, (POINTERX) increment, &state, TRUE, 5000),
             STATUS_CODE_SUCCESS, 0x0B, 0x09), "await third submission");
-        if (subscribed) check(&failed, dispatch_counts_match(event_counts, 4, 3, 3, 1, 0),
+        if (completed && subscribed) check(&failed, dispatch_counts_match(event_counts, 4, 3, 3, 1, 0),
             "awaited completion includes executed notification");
         check(&failed, matches(dispatcher_close(&dispatcher), STATUS_CODE_SUCCESS, 0x0F, 0x02), "close dispatcher");
         result = thread_wait(&thread);
