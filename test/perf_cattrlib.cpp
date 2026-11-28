@@ -24,6 +24,8 @@ typedef CATALYST_BYTE Octet;
 typedef CATALYST_STATUS_CODE Status;
 typedef void (*Entry)(POINTERW);
 
+typedef void (*EventEntry)(POINTERW, POINTERW);
+
 static void require(Flag condition, const char* message) {
     if (condition) return;
     std::printf("\nFAIL: %s\n", message);
@@ -205,12 +207,73 @@ struct NativeDispatcher {
     Flag priority;
 };
 
+// Native-C event baseline: a managed, ordered contiguous subscriber list.
+// No Catalyst collection or allocation operations are used.
+struct NativeSubscriber {
+    EventEntry entry;
+    POINTERW context;
+};
+
+struct NativeEvent {
+    NativeSubscriber* subscribers;
+    NUINT length;
+    NUINT capacity;
+};
+
 // Benchmark adapters normalize outcomes for identical verification.
 // Native lifecycle uses caller storage, not managed Catalyst handles.
 struct Native {
     typedef NativeProcess Process;
     typedef NativeThread Thread;
     typedef NativeDispatcher Dispatcher;
+
+    typedef NativeEvent Event;
+
+    static void event_init(Event* event) {
+        event->subscribers = 0;
+        event->length = 0;
+        event->capacity = 0;
+    }
+    static Status event_subscribe(Event* event, EventEntry entry, POINTERW context) {
+        if (event->length == event->capacity) {
+            NUINT maximum = (NUINT) (CATALYST_NUINT_MAX / sizeof(NativeSubscriber));
+            NUINT capacity = event->capacity;
+            if (capacity == maximum) return STATUS_CODE_ERROR_BUFFER_OVERFLOW;
+            NUINT target = capacity == 0 ? (NUINT) 1 :
+                (capacity > (NUINT) (maximum - capacity) ? maximum : (NUINT) (capacity + capacity));
+            NativeSubscriber* resized = (NativeSubscriber*) std::realloc(event->subscribers,
+                target * sizeof(NativeSubscriber));
+            if (resized == 0) return STATUS_CODE_ERROR_ALLOCATION_FAILED;
+            event->subscribers = resized;
+            event->capacity = target;
+        }
+        NativeSubscriber* subscriber = &event->subscribers[event->length++];
+        subscriber->entry = entry;
+        subscriber->context = context;
+        return STATUS_CODE_SUCCESS;
+    }
+    static Flag event_unsubscribe(Event* event, EventEntry entry, POINTERW context) {
+        for (NUINT i = event->length; i != 0;) {
+            --i;
+            if (event->subscribers[i].entry == entry && event->subscribers[i].context == context) {
+                --event->length;
+                for (NUINT j = i; j < event->length; ++j)
+                    event->subscribers[j] = event->subscribers[j + (NUINT) 1];
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+    static void event_invoke(Event* event, POINTERW arguments) {
+        for (NUINT i = 0; i < event->length; ++i)
+            event->subscribers[i].entry(event->subscribers[i].context, arguments);
+    }
+    static Status event_free(Event* event) {
+        if (event->subscribers == 0) return STATUS_CODE_SUCCESS_NOOP;
+        std::free(event->subscribers);
+        event_init(event);
+        return STATUS_CODE_SUCCESS;
+    }
 
     static Status process_current(Process* p) {
 #if TARGET_PLATFORM_WIN32
@@ -454,6 +517,16 @@ struct Catalyst {
     typedef PROCESS Process;
     typedef THREAD Thread;
     typedef DISPATCHER Dispatcher;
+    typedef EVENT Event;
+    static void event_init(Event* event) { catalyst::event_init(event); }
+    static Status event_subscribe(Event* event, EventEntry entry, POINTERW context) {
+        return catalyst::event_subscribe(event, (POINTERX) entry, context).status;
+    }
+    static Flag event_unsubscribe(Event* event, EventEntry entry, POINTERW context) {
+        return catalyst::event_unsubscribe(event, (POINTERX) entry, context);
+    }
+    static void event_invoke(Event* event, POINTERW arguments) { catalyst::event_invoke(event, arguments); }
+    static Status event_free(Event* event) { return catalyst::event_free(event).status; }
     static Status process_current(Process* p) { return catalyst::process_current(p).status; }
     static Flag process_equals(const Process* a, const Process* b) { return catalyst::process_equals(a, b); }
     static Status process_free(Process* p) { return catalyst::process_free(p).status; }
@@ -513,6 +586,11 @@ static Flag count_matches(const CallbackCount* count, unsigned long expected) {
     return expected == 0 ? TRUE : FALSE;
 }
 
+static void event_increment(POINTERW context, POINTERW arguments) {
+    increment(context);
+    increment(arguments);
+}
+
 template<class API> struct Worker {
     typename API::Dispatcher* dispatcher;
     Status outcome;
@@ -543,6 +621,7 @@ template<class API> static void producer_entry(POINTERW arguments) {
 }
 
 enum Kind {
+    EVENT_LIFECYCLE, EVENT_GROW, EVENT_REUSE, EVENT_REMOVE_FIRST, EVENT_MISS, EVENT_INVOKE,
     PROCESS_CAPTURE, PROCESS_EQUAL, THREAD_CAPTURE, THREAD_EQUAL, THREAD_LIFECYCLE,
     DISPATCHER_LIFECYCLE, COUNT_EMPTY, WAIT_EMPTY, POLL_EMPTY, INLINE_SUBMIT,
     PENDING_TIMEOUT, FULL_ADMISSION, SYNC_ROUNDTRIP, BATCH_FIFO, LOCAL_BATCH, PRIORITY_BATCH, CONTENTION, CLOSE_JOIN
@@ -557,6 +636,17 @@ struct Benchmark {
 };
 
 static const Benchmark benchmarks[] = {
+    { "event init/free (empty)", EVENT_LIFECYCLE, 0, 1, 1048576UL },
+    { "event init/subscribe/free (1)", EVENT_GROW, 1, 1, 1048576UL },
+    { "event init/subscribe/free (8)", EVENT_GROW, 8, 1, 262144UL },
+    { "event init/subscribe/free (32)", EVENT_GROW, 32, 1, 65536UL },
+    { "event subscribe/unsubscribe (retained)", EVENT_REUSE, 1, 1, 1048576UL },
+    { "event remove first/reappend (32)", EVENT_REMOVE_FIRST, 32, 1, 262144UL },
+    { "event unsubscribe (absent, 32)", EVENT_MISS, 32, 1, 262144UL },
+    { "event invoke (empty)", EVENT_INVOKE, 0, 1, 1048576UL },
+    { "event invoke (1)", EVENT_INVOKE, 1, 1, 1048576UL },
+    { "event invoke (8)", EVENT_INVOKE, 8, 1, 262144UL },
+    { "event invoke (32)", EVENT_INVOKE, 32, 1, 262144UL },
     { "process current / free", PROCESS_CAPTURE, 1, 1, 8388608UL },
     { "process equals", PROCESS_EQUAL, 1, 1, 8388608UL },
     { "thread current / free", THREAD_CAPTURE, 1, 1, 8388608UL },
@@ -585,7 +675,82 @@ static const Benchmark benchmarks[] = {
     { "dispatcher close / worker join", CLOSE_JOIN, 1, 1, 1024UL }
 };
 
+// Both implementations use the same indirect API calls to prevent the
+// compiler from eliminating empty or invariant operations in Release builds.
+// Event invocation rows time the entire subscriber list, not each callback.
+template<class API> static double measure_event(const Benchmark* b, unsigned long calls) {
+    typedef typename API::Event Event;
+    Event event;
+    CallbackCount context = { { 0, 0, 0 } };
+    CallbackCount arguments = { { 0, 0, 0 } };
+    CallbackCount first = { { 0, 0, 0 } };
+    Octet distinct[32];
+    NUINT cursor = 0;
+    void (*volatile init)(Event*) = &API::event_init;
+    Status (*volatile subscribe)(Event*, EventEntry, POINTERW) = &API::event_subscribe;
+    Flag (*volatile unsubscribe)(Event*, EventEntry, POINTERW) = &API::event_unsubscribe;
+    void (*volatile invoke)(Event*, POINTERW) = &API::event_invoke;
+    Status (*volatile release)(Event*) = &API::event_free;
+
+    if (b->kind != EVENT_LIFECYCLE && b->kind != EVENT_GROW) {
+        init(&event);
+        for (NUINT j = 0; j < b->capacity; ++j) {
+            expect(subscribe(&event, event_increment,
+                b->kind == EVENT_REMOVE_FIRST ? (POINTERW) &distinct[j] : (POINTERW) &context), STATUS_CODE_SUCCESS);
+        }
+        if (b->kind == EVENT_REUSE)
+            require(unsubscribe(&event, event_increment, &context), "event retained storage setup");
+    }
+
+    double start = now_seconds();
+    for (unsigned long i = 0; i < calls; ++i) {
+        switch (b->kind) {
+            case EVENT_LIFECYCLE:
+                init(&event);
+                expect(release(&event), STATUS_CODE_SUCCESS_NOOP);
+                break;
+            case EVENT_GROW:
+                init(&event);
+                for (NUINT j = 0; j < b->capacity; ++j)
+                    expect(subscribe(&event, event_increment, &context), STATUS_CODE_SUCCESS);
+                expect(release(&event), STATUS_CODE_SUCCESS);
+                break;
+            case EVENT_REUSE:
+                expect(subscribe(&event, event_increment, &context), STATUS_CODE_SUCCESS);
+                require(unsubscribe(&event, event_increment, &context), "event remove retained subscriber");
+                break;
+            case EVENT_REMOVE_FIRST:
+                // Rotate distinct context identities: each iteration
+                // removes the first slot, shifts the remaining entries,
+                // and appends the removed identity to the end.
+                require(unsubscribe(&event, event_increment, &distinct[cursor]), "event remove first subscriber");
+                expect(subscribe(&event, event_increment, &distinct[cursor]), STATUS_CODE_SUCCESS);
+                ++cursor;
+                if (cursor == b->capacity) cursor = 0;
+                break;
+            case EVENT_MISS:
+                require(!unsubscribe(&event, event_increment, &first), "event absent subscriber");
+                break;
+            case EVENT_INVOKE:
+                invoke(&event, &arguments);
+                break;
+            default:
+                require(FALSE, "unrecognized event workload");
+        }
+    }
+    double end = now_seconds();
+    unsigned long expected = b->kind == EVENT_INVOKE ? calls * (unsigned long) b->capacity : 0;
+    require(count_matches(&context, expected) && count_matches(&arguments, expected) &&
+        count_matches(&first, 0), "event callback contexts and arguments");
+    if (b->kind != EVENT_LIFECYCLE && b->kind != EVENT_GROW) {
+        expect(release(&event), b->capacity == 0 ? STATUS_CODE_SUCCESS_NOOP : STATUS_CODE_SUCCESS);
+    }
+    require(end >= start, "monotonic event elapsed");
+    return end - start;
+}
+
 template<class API> static double measure(const Benchmark* b, unsigned long calls) {
+    if (b->kind >= EVENT_LIFECYCLE && b->kind <= EVENT_INVOKE) return measure_event<API>(b, calls);
     typedef typename API::Process Process;
     typedef typename API::Thread Thread;
     typedef typename API::Dispatcher Dispatcher;
@@ -823,6 +988,8 @@ int main() {
     std::printf("CATTRLIB Performance (Release recommended)\n");
     std::printf("Native-C / OS baseline versus public Catalyst API. Lower time is better.\n");
     std::printf("Monotonic wall-clock, median of three paired samples; adaptive equal work counts.\n");
+    std::printf("Event rows compare managed, geometrically growing native and Catalyst arrays; whole event cycles are timed.\n");
+    std::printf("Event API calls use identical indirect dispatch; invoke rows include every subscriber callback.\n");
     std::printf("Native caller-owned handles and fixed FIFO storage; Catalyst owns its bookkeeping.\n");
     std::printf("Cross-thread rows include scheduling and completion; batch rows divide by completed invocations.\n");
     std::printf("Four-producer rows include producer startup/join and mixed async/awaited work.\n");
