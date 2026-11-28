@@ -13,6 +13,112 @@ static BOOL check(int* failed, BOOL passed, const char* name) {
     return passed;
 }
 
+struct EVENT_OUTPUT {
+    BYTE values[8];
+    BYTE length;
+};
+
+static void event_record(POINTERW context, POINTERW arguments) {
+    EVENT_OUTPUT* output = (EVENT_OUTPUT*) arguments;
+    if (output->length < (BYTE) 8) {
+        output->values[output->length] = context == 0 ? (BYTE) 0 : *(BYTE*) context;
+        ++output->length;
+    }
+}
+
+static void event_record_alternate(POINTERW context, POINTERW arguments) {
+    EVENT_OUTPUT* output = (EVENT_OUTPUT*) arguments;
+    if (output->length < (BYTE) 8) {
+        output->values[output->length] = (BYTE) (*(BYTE*) context + (BYTE) 10);
+        ++output->length;
+    }
+}
+
+static BOOL event_output_matches(const EVENT_OUTPUT* output, const BYTE* values, BYTE length) {
+    if (output->length != length) return FALSE;
+    for (BYTE i = 0; i < length; ++i) {
+        if (output->values[i] != values[i]) return FALSE;
+    }
+    return TRUE;
+}
+
+static void test_events(int* failed) {
+    std::printf("\nEvent subscriptions and invocation\n");
+    EVENT event;
+    BYTE first = 1, second = 2, third = 3, absent = 4;
+    EVENT_OUTPUT output;
+    output.length = 0;
+    event_init(&event);
+    check(failed, event.subscribers.data == 0 && event.subscribers.length == 0 &&
+        event.subscribers.capacity == 0 && event.subscribers.size == (NUINT) sizeof(SUBSCRIBER),
+        "event initialized without allocation");
+    cattr_event_invoke(&event, &output);
+    check(failed, output.length == 0, "empty event invocation");
+    check(failed, !event_unsubscribe(&event, (POINTERX) event_record, &first), "empty event removal");
+    check(failed, matches(cattr_event_free(&event), STATUS_CODE_SUCCESS_NOOP, 0x12, 0x01), "empty event free");
+
+    // Repeat a procedure/context pair with distinct subscribers between copies.
+    // Each insertion exercises the same public C ABI through both interfaces.
+    const SUBSCRIBER subscribers[] = {
+        { (POINTERX) event_record, &first },
+        { (POINTERX) event_record, &second },
+        { (POINTERX) event_record, &first },
+        { (POINTERX) event_record_alternate, &first },
+        { (POINTERX) event_record, &third },
+        { (POINTERX) event_record, 0 }
+    };
+    for (BYTE i = 0; i < (BYTE) 6; ++i) {
+        RESULT result = i == 0 ?
+            cattr_event_subscribe(&event, subscribers[i].operation, subscribers[i].context) :
+            event_subscribe(&event, subscribers[i].operation, subscribers[i].context);
+        if (!check(failed, matches(result, STATUS_CODE_SUCCESS, 0x11, 0x03), "append subscriber")) {
+            event_free(&event);
+            return;
+        }
+    }
+    check(failed, event.subscribers.length == 6 && event.subscribers.capacity >= 6, "event capacity expands");
+    const BYTE original[] = { 1, 2, 1, 11, 3, 0 };
+    event_invoke(&event, &output);
+    check(failed, event_output_matches(&output, original, 6), "subscription order, context and duplicate invocation");
+    output.length = 0;
+    EVENT_OUTPUT other;
+    other.length = 0;
+    cattr_event_invoke(&event, &other);
+    check(failed, event_output_matches(&other, original, 6) && output.length == 0, "persistent subscribers and new invocation arguments");
+
+    NUINT capacity = event.subscribers.capacity;
+    check(failed, !cattr_event_unsubscribe(&event, (POINTERX) event_record, &absent), "absent context");
+    check(failed, !event_unsubscribe(&event, (POINTERX) event_record_alternate, &second), "absent operation/context pair");
+    check(failed, cattr_event_unsubscribe(&event, (POINTERX) event_record, &first), "remove last matching duplicate");
+    const BYTE remaining[] = { 1, 2, 11, 3, 0 };
+    event_invoke(&event, &output);
+    check(failed, event_output_matches(&output, remaining, 5) && event.subscribers.capacity == capacity,
+        "removal preserves order and capacity");
+
+    check(failed, event_unsubscribe(&event, (POINTERX) event_record_alternate, &first), "remove different operation with same context");
+    check(failed, event_unsubscribe(&event, (POINTERX) event_record, &first), "remove remaining duplicate");
+    check(failed, !event_unsubscribe(&event, (POINTERX) event_record, &first), "duplicate exhausted");
+    check(failed, event_unsubscribe(&event, (POINTERX) event_record, 0), "remove null context");
+    check(failed, event_unsubscribe(&event, (POINTERX) event_record, &second), "remove first remaining subscriber");
+    check(failed, event_unsubscribe(&event, (POINTERX) event_record, &third), "remove final subscriber");
+    output.length = 0;
+    event_invoke(&event, &output);
+    check(failed, output.length == 0 && event.subscribers.length == 0 && event.subscribers.capacity == capacity,
+        "empty retained allocation");
+
+    check(failed, matches(event_free(&event), STATUS_CODE_SUCCESS, 0x12, 0x01), "release event allocation");
+    check(failed, event.subscribers.data == 0 && event.subscribers.length == 0 && event.subscribers.capacity == 0 &&
+        event.subscribers.size == (NUINT) sizeof(SUBSCRIBER), "free preserves reusable empty event");
+    if (check(failed, matches(event_subscribe(&event, (POINTERX) event_record, &third),
+            STATUS_CODE_SUCCESS, 0x11, 0x03), "reuse freed event")) {
+        const BYTE reused[] = { 3 };
+        event_invoke(&event, &output);
+        check(failed, event_output_matches(&output, reused, 1), "invoke reused event");
+    }
+    check(failed, status_code_is_success(event_free(&event).status), "release reused event");
+    check(failed, matches(event_free(&event), STATUS_CODE_SUCCESS_NOOP, 0x12, 0x01), "repeat event free");
+}
+
 struct TEST_STATE {
     DISPATCHER* dispatcher;
     PROCESS* process;
@@ -383,6 +489,7 @@ static BOOL test_invalid_rule(int* failed, PROCESS* process) {
 
 int main() {
     int failed = 0;
+    test_events(&failed);
     std::printf("Process and thread identity\n");
     PROCESS process;
     PROCESS other;
