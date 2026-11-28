@@ -50,26 +50,48 @@ CATALYST_RESULT cattr_event_subscribe(EVENT* event, POINTERX operation, POINTERW
     return RESULT(STATUS_CODE_SUCCESS, 0x11, 0x03, 0);
 }
 
+/* Read a fixed-size subscriber from initialized Array storage into an
+ * aligned object. Use the compiler's constant-size byte copy where available;
+ * the portable fallback retains CATMMLIB's representation-safe copy.
+ * The source identifies one live subscriber and does not overlap output. */
+static inline void cattr_event_read_subscriber(SUBSCRIBER* subscriber, const BYTE* source) {
+#if defined(__GNUC__) || defined(__clang__)
+    __builtin_memcpy(subscriber, source, sizeof(SUBSCRIBER));
+#else
+    catmm_copy(subscriber, source, (NUINT) sizeof(SUBSCRIBER));
+#endif
+}
+
 CATALYST_BOOL cattr_event_unsubscribe(EVENT* event, POINTERX operation, POINTERW context) {
     ARRAY* subscribers = &event->subscribers;
-    for (NUINT i = subscribers->length; i != 0;) {
+    NUINT i = subscribers->length;
+    if (i == 0) return FALSE;
+    const NUINT stride = (NUINT) sizeof(SUBSCRIBER);
+    const BYTE* source = (const BYTE*) subscribers->data + (NUINT) (i * stride);
+    do {
         --i;
+        source -= stride;
         SUBSCRIBER subscriber;
-        catmm_copy(&subscriber, catrl_array_get(subscribers, i), (NUINT) sizeof(subscriber));
+        cattr_event_read_subscriber(&subscriber, source);
         if (subscriber.operation == operation && subscriber.context == context) {
             catrl_array_remove(subscribers, i);
             return TRUE;
         }
-    }
+    } while (i != 0);
     return FALSE;
 }
 
 void cattr_event_invoke(EVENT* event, POINTERW arguments) {
-    ARRAY* subscribers = &event->subscribers;
-    for (NUINT i = 0; i < subscribers->length; ++i) {
+    const ARRAY* subscribers = &event->subscribers;
+    const BYTE* source = (const BYTE*) subscribers->data;
+    const NUINT stride = (NUINT) sizeof(SUBSCRIBER);
+    NUINT remaining = subscribers->length;
+    while (remaining != 0) {
         SUBSCRIBER subscriber;
-        catmm_copy(&subscriber, catrl_array_get(subscribers, i), (NUINT) sizeof(subscriber));
+        cattr_event_read_subscriber(&subscriber, source);
         ((void (*)(POINTERW, POINTERW)) subscriber.operation)(subscriber.context, arguments);
+        source += stride;
+        --remaining;
     }
 }
 
