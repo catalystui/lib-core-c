@@ -2,7 +2,7 @@
 
 using namespace catalyst;
 
-/* Contexts follow the public declaration order (01-10). Each public
+/* Threading contexts retain IDs 01-10; Event contexts use 11-12. Each public
  * reporting site has a distinct operation ID. Native failures retain their
  * status and detail at the public reporting boundary.
  * Objects own their state and may not be shallow-copied. Create/current
@@ -21,6 +21,61 @@ static BOOL cattr_thread_is_current(const THREAD* thread) {
     const CATTRLIB_THREAD_STATE* state = (const CATTRLIB_THREAD_STATE*) thread->state;
     return (state->stage == THREAD_STARTED || state->stage == THREAD_CAPTURED)
         && cattr_platform_thread_is_current(thread->state) ? TRUE : FALSE;
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: EVENT OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+void cattr_event_init(EVENT* event) {
+    catrl_array_init(&event->subscribers, (NUINT) sizeof(SUBSCRIBER));
+}
+
+CATALYST_RESULT cattr_event_subscribe(EVENT* event, POINTERX operation, POINTERW context) {
+    ARRAY* subscribers = &event->subscribers;
+    if (subscribers->length == subscribers->capacity) {
+        NUINT maximum = (NUINT) (CATALYST_NUINT_MAX / subscribers->size);
+        NUINT capacity = subscribers->capacity;
+        if (capacity == maximum) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x11, 0x01, 0);
+        // Double without exceeding the representable byte extent.
+        NUINT target = capacity == 0 ? (NUINT) 1 :
+            (capacity > (NUINT) (maximum - capacity) ? maximum : (NUINT) (capacity + capacity));
+        RESULT expand = catrl_array_expand(subscribers, target);
+        if (!status_code_is_success(expand.status)) return RESULT(expand.status, 0x11, 0x02, expand.detail);
+    }
+    SUBSCRIBER subscriber;
+    subscriber.operation = operation;
+    subscriber.context = context;
+    catrl_array_add(subscribers, &subscriber);
+    return RESULT(STATUS_CODE_SUCCESS, 0x11, 0x03, 0);
+}
+
+CATALYST_BOOL cattr_event_unsubscribe(EVENT* event, POINTERX operation, POINTERW context) {
+    ARRAY* subscribers = &event->subscribers;
+    for (NUINT i = subscribers->length; i != 0;) {
+        --i;
+        SUBSCRIBER subscriber;
+        catmm_copy(&subscriber, catrl_array_get(subscribers, i), (NUINT) sizeof(subscriber));
+        if (subscriber.operation == operation && subscriber.context == context) {
+            catrl_array_remove(subscribers, i);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void cattr_event_invoke(EVENT* event, POINTERW arguments) {
+    ARRAY* subscribers = &event->subscribers;
+    for (NUINT i = 0; i < subscribers->length; ++i) {
+        SUBSCRIBER subscriber;
+        catmm_copy(&subscriber, catrl_array_get(subscribers, i), (NUINT) sizeof(subscriber));
+        ((void (*)(POINTERW, POINTERW)) subscriber.operation)(subscriber.context, arguments);
+    }
+}
+
+CATALYST_RESULT cattr_event_free(EVENT* event) {
+    RESULT release = catrl_array_free(&event->subscribers);
+    return RESULT(release.status, 0x12, 0x01, release.detail);
 }
 
 /* -------------------------------------------------------------------------------------------------

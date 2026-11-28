@@ -37,7 +37,7 @@ typedef struct CATTRLIB_SUBSCRIBER {
     CATMMLIB_POINTERW context;
 } CATTRLIB_SUBSCRIBER;
 
-/** An ordered collection of subscribers invoked upon an occurrence. */
+/** An ordered collection of subscribers invoked upon an occurrence. Owns its Array and borrows subscriber contexts. Do not copy or mutate its storage directly. Callers synchronize access; do not subscribe, unsubscribe or free during invocation. */
 typedef struct CATTRLIB_EVENT {
     CATRLLIB_ARRAY subscribers;
 } CATTRLIB_EVENT;
@@ -71,10 +71,10 @@ typedef struct CATTRLIB_DISPATCHER {
  * C API :: EVENT OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/** Establish an empty event. */
+/** Initialize unused event storage without allocation. */
 CATTRLIB_API void cattr_event_init(CATTRLIB_EVENT* event);
 
-/** Append a subscriber to an event. Operation must reference a void (CATMMLIB_POINTERW, CATMMLIB_POINTERW) function. Duplicate subscriptions are permitted. */
+/** Append a subscriber to an event, expanding as needed. Operation must reference a void (CATMMLIB_POINTERW, CATMMLIB_POINTERW) function. Keep borrowed contexts live through invocation. Duplicate subscriptions are permitted; failure preserves subscribers. */
 CATTRLIB_API CATALYST_RESULT cattr_event_subscribe(CATTRLIB_EVENT* event, CATTRLIB_POINTERX operation, CATMMLIB_POINTERW context);
 
 /** Remove the last subscriber matching the executable reference and context. Return true if a subscriber was removed. */
@@ -83,7 +83,7 @@ CATTRLIB_API CATALYST_BOOL cattr_event_unsubscribe(CATTRLIB_EVENT* event, CATTRL
 /** Execute each subscriber in subscription order on the invoking thread, passing its context and the invocation arguments. Subscribers must return normally. */
 CATTRLIB_API void cattr_event_invoke(CATTRLIB_EVENT* event, CATMMLIB_POINTERW arguments);
 
-/** Release the resources associated with an event. */
+/** Release an initialized event, retaining it empty for reuse on success. Failure retains ownership for retry. */
 CATTRLIB_API CATALYST_RESULT cattr_event_free(CATTRLIB_EVENT* event);
 
 /* -------------------------------------------------------------------------------------------------

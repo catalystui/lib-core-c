@@ -18,7 +18,7 @@ typedef ::CATTRLIB_POINTERX POINTERX;
 
 /** A reference to executable instructions bound to an optional context. */
 typedef ::CATTRLIB_SUBSCRIBER SUBSCRIBER;
-/** An ordered collection of subscribers invoked upon an occurrence. */
+/** An ordered collection of subscribers invoked upon an occurrence. Owns its Array and borrows subscriber contexts. Do not copy or mutate its storage directly. Callers synchronize access; do not subscribe, unsubscribe or free during invocation. */
 typedef ::CATTRLIB_EVENT EVENT;
 
 /* -------------------------------------------------------------------------------------------------
@@ -36,12 +36,12 @@ typedef ::CATTRLIB_DISPATCHER DISPATCHER;
  * C++ API :: EVENT OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/** Establish an empty event. */
+/** Initialize unused event storage without allocation. */
 inline void event_init(EVENT* event) {
     ::cattr_event_init(event);
 }
 
-/** Append a subscriber to an event. Operation must reference a void (CATMMLIB_POINTERW, CATMMLIB_POINTERW) function. Duplicate subscriptions are permitted. */
+/** Append a subscriber to an event, expanding as needed. Operation must reference a void (CATMMLIB_POINTERW, CATMMLIB_POINTERW) function. Keep borrowed contexts live through invocation. Duplicate subscriptions are permitted; failure preserves subscribers. */
 inline RESULT event_subscribe(EVENT* event, POINTERX operation, POINTERW context) {
     return ::cattr_event_subscribe(event, operation, context);
 }
@@ -56,7 +56,7 @@ inline void event_invoke(EVENT* event, POINTERW arguments) {
     ::cattr_event_invoke(event, arguments);
 }
 
-/** Release the resources associated with an event. */
+/** Release an initialized event, retaining it empty for reuse on success. Failure retains ownership for retry. */
 inline RESULT event_free(EVENT* event) {
     return ::cattr_event_free(event);
 }
