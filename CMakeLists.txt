@@ -4,7 +4,7 @@ if(PROJECT_IS_TOP_LEVEL)
     set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 endif()
 include("${PROJECT_SOURCE_DIR}/cmake/CMakeInit.cmake" REQUIRED)
-metadata("catalyst" 1 0 0 "beta.2" "Foundational C ABI libraries for CatalystUI.")
+metadata("catalyst" 1 0 0 "beta.3" "Foundational C ABI libraries for CatalystUI.")
 configure("${TARGET_VENDOR}" "${TARGET_SYSTEM}" "${TARGET_ARCHITECTURE}")
 define("cmake/CMakeConfig.h" "cmakecfg.h")
 
