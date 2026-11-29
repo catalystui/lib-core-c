@@ -60,7 +60,7 @@ Download a target-specific package from [GitHub Releases](https://github.com/cat
 | macOS | x64, ARM64 |
 | Linux | x86, x64, ARM64 |
 
-Packages include the public headers, generated target configuration, static and shared libraries, CMake package files, and verification executables. Published static archives contain native machine code rather than compiler-specific IPO data.
+Packages include the public headers, generated target configuration, static and shared libraries, and CMake package files. Verification executables are run during release builds but are not included in distributed packages. Published static archives contain native machine code rather than compiler-specific IPO data.
 
 ### Building from Source
 
