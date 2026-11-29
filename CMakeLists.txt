@@ -17,7 +17,6 @@ target_include_directories(catalyst_headers INTERFACE
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/generated>"
     "$<INSTALL_INTERFACE:include>"
-    "$<INSTALL_INTERFACE:include/catalyst-core-config>"
 )
 
 option(CATALYST_CORE_BUILD_TESTS "Build Core's standalone verification programs" ${PROJECT_IS_TOP_LEVEL})
@@ -245,7 +244,7 @@ if(CATALYST_CORE_INSTALL)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/" DESTINATION include
         FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/cmakecfg.h"
-        DESTINATION include/catalyst-core-config)
+        DESTINATION include)
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/NOTICE"
         DESTINATION share/CatalystCore)
 
