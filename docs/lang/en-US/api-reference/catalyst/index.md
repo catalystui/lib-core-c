@@ -529,19 +529,24 @@ typedef CATALYST_UTF8_CODE_UNIT* CATALYST_UTF8W;
 
 #### CATALYST_UTF16LE_CODE_UNIT
 
-Represents one sixteen-bit UTF-16LE code unit as two bytes in little-endian significance order. A supplementary Unicode scalar requires a pair of code units.
+Represents one sixteen-bit UTF-16 code unit value. A supplementary Unicode scalar requires a pair of code units. Native storage is selected by `CATALYST_SUPPORTS_16BIT`, independently of system byte order. External UTF-16LE serialization always emits the low byte followed by the high byte; native object storage is not a serialized byte sequence. Buffers must satisfy the alignment of the selected type.
 
 ```c
 typedef struct CATALYST_UTF16LE_CODE_UNIT {
+#if CATALYST_SUPPORTS_16BIT
+    CATALYST_USHORT value;
+#else
     CATALYST_BYTE lsb;
     CATALYST_BYTE msb;
+#endif
 } CATALYST_UTF16LE_CODE_UNIT;
 ```
 
 **Fields:**
 
-`lsb` — Least significant byte, stored first.  
-`msb` — Most significant byte, stored second.
+`value` — Native unsigned code-unit value when 16-bit support is available.  
+`lsb` — Least significant byte, stored first on the fallback path.  
+`msb` — Most significant byte, stored second on the fallback path.
 
 **C++ equivalent:** `catalyst::UTF16LE_CODE_UNIT` aliases this same structure, with constructors and optional numeric conversions enabled under `__cplusplus`. C and C++ arrays share the same element type. See [UTF16LE_CODE_UNIT members](#utf16le_code_unit-members).
 
@@ -1014,7 +1019,7 @@ The stored numeric codepoint value.
 UTF16LE_CODE_UNIT();
 ```
 
-Initializes the default value. Both bytes are zero.
+Initializes the code-unit value to zero.
 
 #### UTF16LE_CODE_UNIT field constructor
 
@@ -1022,7 +1027,7 @@ Initializes the default value. Both bytes are zero.
 UTF16LE_CODE_UNIT(BYTE msb, BYTE lsb);
 ```
 
-Initializes each field with its corresponding argument. The argument order is high byte, then low byte; the stored field order remains low byte, then high byte.
+Initializes the code-unit value from its high and low bytes, in that argument order. Native storage uses their combined numeric value; fallback storage uses low byte, then high byte.
 
 **Parameters:**
 
@@ -1063,7 +1068,7 @@ A reference to this object.
 explicit UTF16LE_CODE_UNIT(USHORT value);
 ```
 
-Initializes the fields from the unsigned integer. The high eight bits become `msb`; the low eight bits become `lsb`. Storage order is unchanged.
+Initializes the native code-unit value from the unsigned integer.
 
 <span data-heading-badge="CATALYST_SUPPORTS_16BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_16BIT to be 1"></span>
 
@@ -1077,7 +1082,7 @@ Initializes the fields from the unsigned integer. The high eight bits become `ms
 UTF16LE_CODE_UNIT& operator=(USHORT value);
 ```
 
-Assigns the fields from the unsigned integer using the same significance order as the numeric constructor.
+Assigns the native code-unit value from the unsigned integer.
 
 <span data-heading-badge="CATALYST_SUPPORTS_16BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_16BIT to be 1"></span>
 
@@ -1095,13 +1100,13 @@ A reference to this object.
 operator USHORT() const;
 ```
 
-Converts the stored fields to an unsigned integer.
+Returns the native code-unit value.
 
 <span data-heading-badge="CATALYST_SUPPORTS_16BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_16BIT to be 1"></span>
 
 **Returns:**
 
-The integer with `msb` in its high eight bits and `lsb` in its low eight bits.
+The stored unsigned code-unit value.
 
 ### RESULT members
 
@@ -1178,7 +1183,7 @@ Initializes the fields from the unsigned integer. The integer is interpreted in 
 RESULT& operator=(UINT value);
 ```
 
-Assigns the fields from the unsigned integer using the same significance order as the numeric constructor.
+Assigns the native code-unit value from the unsigned integer.
 
 <span data-heading-badge="CATALYST_SUPPORTS_32BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_32BIT to be 1"></span>
 

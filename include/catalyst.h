@@ -146,31 +146,36 @@ typedef CATALYST_BYTE CATALYST_UTF8_CODE_UNIT;
 typedef CATALYST_UTF8_CODE_UNIT* CATALYST_UTF8W;
 typedef const CATALYST_UTF8_CODE_UNIT* CATALYST_UTF8;
 
+/** Two-byte UTF-16 code unit value; native storage when supported, otherwise LE bytes. */
 typedef struct CATALYST_UTF16LE_CODE_UNIT {
-    CATALYST_BYTE lsb; /* Low byte of the UTF-16 code unit; first byte in UTF-16LE storage. */
-    CATALYST_BYTE msb; /* High byte of the UTF-16 code unit; second byte in UTF-16LE storage. */
+#if CATALYST_SUPPORTS_16BIT
+    CATALYST_USHORT value;
+#else
+    CATALYST_BYTE lsb;
+    CATALYST_BYTE msb;
+#endif
 
 #ifdef __cplusplus
-    /* Keep C and C++ buffer elements identical; only scalar conveniences differ by language. */
-    CATALYST_UTF16LE_CODE_UNIT() : lsb(0), msb(0) {}
-    CATALYST_UTF16LE_CODE_UNIT(CATALYST_BYTE msb, CATALYST_BYTE lsb) : lsb(lsb), msb(msb) {}
-
+    /* Keep C and C++ buffer elements identical. */
 #if CATALYST_SUPPORTS_16BIT
-    explicit CATALYST_UTF16LE_CODE_UNIT(CATALYST_USHORT value)
-        : lsb((CATALYST_BYTE) value), msb((CATALYST_BYTE) (value >> 8)) {}
+    CATALYST_UTF16LE_CODE_UNIT() : value(0) {}
+    CATALYST_UTF16LE_CODE_UNIT(CATALYST_BYTE msb, CATALYST_BYTE lsb)
+        : value((CATALYST_USHORT) (((CATALYST_USHORT) msb << 8) | (CATALYST_USHORT) lsb)) {}
+    explicit CATALYST_UTF16LE_CODE_UNIT(CATALYST_USHORT value) : value(value) {}
     CATALYST_UTF16LE_CODE_UNIT& operator=(CATALYST_USHORT value) {
-        lsb = (CATALYST_BYTE) value;
-        msb = (CATALYST_BYTE) (value >> 8);
+        this->value = value;
         return *this;
     }
     operator CATALYST_USHORT() const {
-        return (CATALYST_USHORT) (((CATALYST_USHORT) msb << 8) | (CATALYST_USHORT) lsb);
+        return value;
     }
+#else
+    CATALYST_UTF16LE_CODE_UNIT() : lsb(0), msb(0) {}
+    CATALYST_UTF16LE_CODE_UNIT(CATALYST_BYTE msb, CATALYST_BYTE lsb) : lsb(lsb), msb(msb) {}
 #endif
 #endif
 } CATALYST_UTF16LE_CODE_UNIT;
 
-/* Two ordered, non-overlapping byte fields occupy the entire object, in C and C++. */
 typedef char CATALYST_requires_utf16le_size[(sizeof(CATALYST_UTF16LE_CODE_UNIT) == 2) ? 1 : -1];
 
 typedef CATALYST_UTF16LE_CODE_UNIT* CATALYST_UTF16LEW;

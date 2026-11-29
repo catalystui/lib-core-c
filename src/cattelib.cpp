@@ -476,31 +476,34 @@ static BYTE encode_utf16le_scalar(const CATALYST_CODEPOINT codepoint, CATALYST_U
 #if CATALYST_SUPPORTS_32BIT
     UINT value = codepoint.value;
     if (value < (UINT) 0x10000u) {
-        utf16lew[0].lsb = (BYTE) value;
-        utf16lew[0].msb = (BYTE) (value >> 8);
+#if CATALYST_SUPPORTS_16BIT
+        utf16lew[0].value = (USHORT) value;
+#else
+        utf16lew[0] = UTF16LE_CODE_UNIT((BYTE) (value >> 8), (BYTE) value);
+#endif
         return 1;
     }
     value -= (UINT) 0x10000u;
     UINT high = (UINT) 0xD800u | (value >> 10);
     UINT low = (UINT) 0xDC00u | (value & (UINT) 0x03FFu);
-    utf16lew[0].lsb = (BYTE) high;
-    utf16lew[0].msb = (BYTE) (high >> 8);
-    utf16lew[1].lsb = (BYTE) low;
-    utf16lew[1].msb = (BYTE) (low >> 8);
+#if CATALYST_SUPPORTS_16BIT
+    utf16lew[0].value = (USHORT) high;
+    utf16lew[1].value = (USHORT) low;
+#else
+    utf16lew[0] = UTF16LE_CODE_UNIT((BYTE) (high >> 8), (BYTE) high);
+    utf16lew[1] = UTF16LE_CODE_UNIT((BYTE) (low >> 8), (BYTE) low);
+#endif
     return 2;
 #elif CATALYST_SUPPORTS_16BIT
     USHORT value = (USHORT) (((USHORT) codepoint.byte2 << 8) | (USHORT) codepoint.byte3);
     if (codepoint.byte1 == 0) {
-        utf16lew[0].lsb = (BYTE) value;
-        utf16lew[0].msb = (BYTE) (value >> 8);
+        utf16lew[0].value = value;
         return 1;
     }
     USHORT high = (USHORT) ((USHORT) 0xD800u | ((USHORT) (codepoint.byte1 - (BYTE) 1) << 6) | (value >> 10));
     USHORT low = (USHORT) ((USHORT) 0xDC00u | (value & (USHORT) 0x03FFu));
-    utf16lew[0].lsb = (BYTE) high;
-    utf16lew[0].msb = (BYTE) (high >> 8);
-    utf16lew[1].lsb = (BYTE) low;
-    utf16lew[1].msb = (BYTE) (low >> 8);
+    utf16lew[0].value = high;
+    utf16lew[1].value = low;
     return 2;
 #else
     // Prepare code units
@@ -563,44 +566,74 @@ CATALYST_RESULT catte_utf16le_decode(CATALYST_UTF16LE utf16le, CATALYST_CODEPOIN
     *consumed = 0;
 
     // Zero out the codepoint
+#if CATALYST_SUPPORTS_16BIT
+    USHORT first = utf16le[0].value;
+#else
     BYTE codeunit0 = utf16le[0].msb;
     BYTE codeunit1 = utf16le[0].lsb;
+#endif
     *codepoint = CODEPOINT();
 
     // NUL '\0' character
+#if CATALYST_SUPPORTS_16BIT
+    if (first == 0) {
+#else
     if (codeunit0 == 0 && codeunit1 == 0) {
+#endif
         *consumed = 1;
         return RESULT(STATUS_CODE_SUCCESS, 0x0B, 0x04, 0);
     }
 
     // Low surrogate without preceding high surrogate
+#if CATALYST_SUPPORTS_16BIT
+    if (first >= (USHORT) 0xDC00u && first <= (USHORT) 0xDFFFu) {
+#else
     if (codeunit0 >= (BYTE) 0xDCu && codeunit0 <= (BYTE) 0xDFu) {
+#endif
         return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x0B, 0x05, 0);
     }
 
     // Not a surrogate pair, single code unit
+#if CATALYST_SUPPORTS_16BIT
+    if (first < (USHORT) 0xD800u || first > (USHORT) 0xDBFFu) {
+#if CATALYST_SUPPORTS_32BIT
+        codepoint->value = (UINT) first;
+#else
+        *codepoint = CODEPOINT(0, 0, (BYTE) (first >> 8), (BYTE) first);
+#endif
+#else
     if (codeunit0 < (BYTE) 0xD8u || codeunit0 > (BYTE) 0xDBu) {
         *codepoint = CODEPOINT(0, 0, codeunit0, codeunit1);
+#endif
         *consumed = 1;
         return RESULT(STATUS_CODE_SUCCESS, 0x0B, 0x06, 0);
     }
 
     // Surrogate pair, must be followed by a low surrogate
+#if CATALYST_SUPPORTS_16BIT
+    USHORT second = utf16le[1].value;
+    if (second < (USHORT) 0xDC00u || second > (USHORT) 0xDFFFu) {
+#else
     BYTE codeunit2 = utf16le[1].msb;
     BYTE codeunit3 = utf16le[1].lsb;
-
     if (!(codeunit2 >= (BYTE) 0xDCu && codeunit2 <= (BYTE) 0xDFu)) {
+#endif
         return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x0B, 0x07, 0);
     }
 
     // Extract the 20-bit codepoint from the surrogate pair
 #if CATALYST_SUPPORTS_32BIT
+#if CATALYST_SUPPORTS_16BIT
+    UINT high = (UINT) first & (UINT) 0x03FFu;
+    UINT low = (UINT) second & (UINT) 0x03FFu;
+#else
     UINT high = ((UINT) (codeunit0 & (BYTE) 0x03u) << 8) | (UINT) codeunit1;
     UINT low = ((UINT) (codeunit2 & (BYTE) 0x03u) << 8) | (UINT) codeunit3;
+#endif
     codepoint->value = (UINT) 0x10000u + ((high << 10) | low);
 #elif CATALYST_SUPPORTS_16BIT
-    USHORT high = (USHORT) (((USHORT) (codeunit0 & (BYTE) 0x03u) << 8) | (USHORT) codeunit1);
-    USHORT low = (USHORT) (((USHORT) (codeunit2 & (BYTE) 0x03u) << 8) | (USHORT) codeunit3);
+    USHORT high = (USHORT) (first & (USHORT) 0x03FFu);
+    USHORT low = (USHORT) (second & (USHORT) 0x03FFu);
     USHORT value = (USHORT) (((high & (USHORT) 0x3Fu) << 10) | low);
     codepoint->byte1 = (BYTE) ((high >> 6) + (USHORT) 1);
     codepoint->byte2 = (BYTE) (value >> 8);
@@ -628,13 +661,25 @@ CATALYST_RESULT catte_utf16le_length(CATALYST_UTF16LE utf16le, CATALYST_NUINT* l
     *length = 0;
 
     // Skip BOM if present
+#if CATALYST_SUPPORTS_16BIT
+    if (utf16le[0].value == (USHORT) 0xFEFFu) {
+#else
     if (utf16le[0].msb == (BYTE) 0xFEu && utf16le[0].lsb == (BYTE) 0xFFu) {
+#endif
         utf16le += 1;
     }
 
     NUINT count = 0;
+#if CATALYST_SUPPORTS_16BIT
+    while (utf16le[0].value != 0) {
+#else
     while (utf16le[0].msb != 0 || utf16le[0].lsb != 0) {
+#endif
+#if CATALYST_SUPPORTS_16BIT
+        if (utf16le[0].value < (USHORT) 0xD800u || utf16le[0].value > (USHORT) 0xDFFFu) {
+#else
         if (utf16le[0].msb < (BYTE) 0xD8u || utf16le[0].msb > (BYTE) 0xDFu) {
+#endif
             ++count;
             ++utf16le;
             continue;
@@ -716,12 +761,10 @@ CATALYST_RESULT catte_ascii_to_utf16le(CATALYST_ASCII ascii, CATALYST_UTF16LEW u
             return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x0F, 0x04, 0);
         }
 
-        utf16lew[write].msb = 0;
-
         if (ascii[read] < (BYTE) 0x80u) {
-            utf16lew[write].lsb = ascii[read];
+            utf16lew[write] = UTF16LE_CODE_UNIT(0, ascii[read]);
         } else {
-            utf16lew[write].lsb = (BYTE) 0x3F;
+            utf16lew[write] = UTF16LE_CODE_UNIT(0, (BYTE) 0x3F);
             status = STATUS_CODE_WARNING_PARTIAL;
         }
 
@@ -729,8 +772,7 @@ CATALYST_RESULT catte_ascii_to_utf16le(CATALYST_ASCII ascii, CATALYST_UTF16LEW u
         ++write;
     }
 
-    utf16lew[write].msb = 0;
-    utf16lew[write].lsb = 0;
+    utf16lew[write] = UTF16LE_CODE_UNIT();
     return RESULT(status, 0x0F, 0x05, 0);
 }
 
@@ -811,8 +853,7 @@ CATALYST_RESULT catte_cp1252_to_utf16le(CATALYST_CP1252 cp1252, CATALYST_UTF16LE
 
         if (unit < (BYTE) 0x80u || unit >= (BYTE) 0xA0u) {
             // Directly mapped code units need no intermediate codepoint.
-            utf16lew[index].msb = 0;
-            utf16lew[index].lsb = unit;
+            utf16lew[index] = UTF16LE_CODE_UNIT(0, unit);
         } else {
             CODEPOINT codepoint;
             RESULT decodeResult = catte_cp1252_decode(cp1252 + index, &codepoint);
@@ -821,19 +862,20 @@ CATALYST_RESULT catte_cp1252_to_utf16le(CATALYST_CP1252 cp1252, CATALYST_UTF16LE
             }
 
 #if CATALYST_SUPPORTS_32BIT
-            utf16lew[index].msb = (BYTE) (codepoint.value >> 8);
-            utf16lew[index].lsb = (BYTE) codepoint.value;
+#if CATALYST_SUPPORTS_16BIT
+            utf16lew[index].value = (USHORT) codepoint.value;
 #else
-            utf16lew[index].msb = codepoint.byte2;
-            utf16lew[index].lsb = codepoint.byte3;
+            utf16lew[index] = UTF16LE_CODE_UNIT((BYTE) (codepoint.value >> 8), (BYTE) codepoint.value);
+#endif
+#else
+            utf16lew[index] = UTF16LE_CODE_UNIT(codepoint.byte2, codepoint.byte3);
 #endif
         }
 
         ++index;
     }
 
-    utf16lew[index].msb = 0;
-    utf16lew[index].lsb = 0;
+    utf16lew[index] = UTF16LE_CODE_UNIT();
     return RESULT(status, 0x12, 0x07, 0);
 }
 CATALYST_RESULT catte_utf8_to_ascii(CATALYST_UTF8 utf8, CATALYST_ASCIIW asciiw, CATALYST_NUINT capacity) {
@@ -971,8 +1013,7 @@ CATALYST_RESULT catte_utf8_to_utf16le(CATALYST_UTF8 utf8, CATALYST_UTF16LEW utf1
         write += produced;
     }
 
-    utf16lew[write].msb = 0;
-    utf16lew[write].lsb = 0;
+    utf16lew[write] = UTF16LE_CODE_UNIT();
     return RESULT(STATUS_CODE_SUCCESS, 0x15, 0x07, 0);
 }
 
@@ -982,14 +1023,22 @@ CATALYST_RESULT catte_utf16le_to_ascii(CATALYST_UTF16LE utf16le, CATALYST_ASCIIW
     }
 
     // Skip BOM if present
+#if CATALYST_SUPPORTS_16BIT
+    if (utf16le[0].value == (USHORT) 0xFEFFu) {
+#else
     if (utf16le[0].msb == (BYTE) 0xFEu && utf16le[0].lsb == (BYTE) 0xFFu) {
+#endif
         utf16le += 1;
     }
 
     STATUS_CODE status = STATUS_CODE_SUCCESS;
     NUINT write = 0;
 
+#if CATALYST_SUPPORTS_16BIT
+    while (utf16le[0].value != 0) {
+#else
     while (utf16le[0].msb != 0 || utf16le[0].lsb != 0) {
+#endif
         CODEPOINT codepoint;
         BYTE output[1];
         NUINT consumed;
@@ -1025,23 +1074,36 @@ CATALYST_RESULT catte_utf16le_to_cp1252(CATALYST_UTF16LE utf16le, CATALYST_CP125
     }
 
     // Skip BOM if present
+#if CATALYST_SUPPORTS_16BIT
+    if (utf16le[0].value == (USHORT) 0xFEFFu) {
+#else
     if (utf16le[0].msb == (BYTE) 0xFEu && utf16le[0].lsb == (BYTE) 0xFFu) {
+#endif
         utf16le += 1;
     }
 
     STATUS_CODE status = STATUS_CODE_SUCCESS;
     NUINT write = 0;
 
+#if CATALYST_SUPPORTS_16BIT
+    while (utf16le[0].value != 0) {
+#else
     while (utf16le[0].msb != 0 || utf16le[0].lsb != 0) {
+#endif
         CODEPOINT codepoint;
         BYTE output[1];
         NUINT consumed;
         RESULT decodeResult;
         RESULT encodeResult;
 
+#if CATALYST_SUPPORTS_16BIT
+        if (utf16le[0].value < (USHORT) 0x80u) {
+            output[0] = (BYTE) utf16le[0].value;
+#else
         if (utf16le[0].msb == 0 && utf16le[0].lsb < (BYTE) 0x80u) {
-            consumed = 1;
             output[0] = utf16le[0].lsb;
+#endif
+            consumed = 1;
         } else {
             decodeResult = catte_utf16le_decode(utf16le, &codepoint, &consumed);
             if (!status_code_is_success(decodeResult.status)) {
@@ -1073,13 +1135,21 @@ CATALYST_RESULT catte_utf16le_to_utf8(CATALYST_UTF16LE utf16le, CATALYST_UTF8W u
     }
 
     // Skip BOM if present
+#if CATALYST_SUPPORTS_16BIT
+    if (utf16le[0].value == (USHORT) 0xFEFFu) {
+#else
     if (utf16le[0].msb == (BYTE) 0xFEu && utf16le[0].lsb == (BYTE) 0xFFu) {
+#endif
         utf16le += 1;
     }
 
     NUINT write = 0;
 
+#if CATALYST_SUPPORTS_16BIT
+    while (utf16le[0].value != 0) {
+#else
     while (utf16le[0].msb != 0 || utf16le[0].lsb != 0) {
+#endif
         CODEPOINT codepoint;
         BYTE output[4];
         NUINT consumed;

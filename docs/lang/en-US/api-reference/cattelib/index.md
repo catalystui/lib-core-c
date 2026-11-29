@@ -15,7 +15,7 @@ Single-codepoint encoders and decoders treat U+0000 as data. They neither append
 
 Conversions write a zero code-unit terminator on success or warning; no destination BOM is added. On failure a written prefix may remain unterminated. There is no rollback or produced-length output. A zero supplied capacity is rejected before writing.
 
-UTF-8 and UTF-16LE source strings skip an initial BOM (EF BB BF or FF FE, respectively), not internal U+FEFF. Malformed terminated input requires no padding after the terminator.
+UTF-8 and UTF-16LE source strings skip an initial BOM (EF BB BF or code-unit value 0xFEFF, respectively), not internal U+FEFF. UTF-16LE buffers contain code-unit values, not necessarily serialized bytes. Load and store external UTF-16LE in low-byte-first order explicitly and use correctly aligned code-unit arrays. Malformed terminated input requires no padding after the terminator.
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 

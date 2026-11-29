@@ -652,7 +652,16 @@ static void prepare(const Benchmark& benchmark, const Workload& work, BYTE pairs
     }
     if (benchmark.source == PERF_UTF16LE) {
         input.units[position] = UTF16LE_CODE_UNIT(0, 0);
-        native.input = (const unsigned char*) input.units;
+        // The reference consumes serialized LE bytes, not native code-unit objects.
+        for (NUINT i = 0; i <= position; ++i) {
+#if CATALYST_SUPPORTS_16BIT
+            write16(input.bytes + i * 2, (NativeScalar) input.units[i].value);
+#else
+            input.bytes[i * 2] = input.units[i].lsb;
+            input.bytes[i * 2 + 1] = input.units[i].msb;
+#endif
+        }
+        native.input = input.bytes;
     } else {
         input.bytes[position] = 0;
         native.input = input.bytes;
@@ -686,9 +695,15 @@ static BOOL matches(const Benchmark& benchmark, const NativeData& native, const 
         (BYTE) native.scalar != comparison.scalar.byte3) return FALSE;
 #endif
     for (BYTE i = 0; i < PERF_BYTES; ++i) {
-        BYTE actual = benchmark.destination == PERF_UTF16LE
-            ? ((i & 1) ? comparison.output16[i / 2].msb : comparison.output16[i / 2].lsb)
-            : comparison.output[i];
+        BYTE actual = comparison.output[i];
+        if (benchmark.destination == PERF_UTF16LE) {
+#if CATALYST_SUPPORTS_16BIT
+            USHORT value = comparison.output16[i / 2].value;
+            actual = (i & 1) ? (BYTE) (value >> 8) : (BYTE) value;
+#else
+            actual = (i & 1) ? comparison.output16[i / 2].msb : comparison.output16[i / 2].lsb;
+#endif
+        }
         if (native.output[i] != actual) return FALSE;
     }
     return TRUE;

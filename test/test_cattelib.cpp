@@ -6,6 +6,14 @@
 
 using namespace catalyst;
 
+static BYTE utf16le_byte(const UTF16LE_CODE_UNIT& unit, BYTE index) {
+#if CATALYST_SUPPORTS_16BIT
+    return index == 0 ? (BYTE) unit.value : (BYTE) (unit.value >> 8);
+#else
+    return index == 0 ? unit.lsb : unit.msb;
+#endif
+}
+
 struct Cp1252EncodeTest {
     const char* name;
     BYTE byte0;
@@ -707,19 +715,17 @@ int main() {
 
             codepoint = CODEPOINT(tests[i].byte0, tests[i].byte1, tests[i].byte2, tests[i].byte3);
 
-            output[0].msb = 0;
-            output[0].lsb = 0;
-            output[1].msb = 0;
-            output[1].lsb = 0;
+            output[0] = UTF16LE_CODE_UNIT(0, 0);
+            output[1] = UTF16LE_CODE_UNIT(0, 0);
             produced = 123;
 
             result = utf16le_encode(codepoint, output, &produced);
 
             if (
-                output[0].msb != tests[i].expected0msb ||
-                output[0].lsb != tests[i].expected0lsb ||
-                output[1].msb != tests[i].expected1msb ||
-                output[1].lsb != tests[i].expected1lsb ||
+                utf16le_byte(output[0], 1) != tests[i].expected0msb ||
+                utf16le_byte(output[0], 0) != tests[i].expected0lsb ||
+                utf16le_byte(output[1], 1) != tests[i].expected1msb ||
+                utf16le_byte(output[1], 0) != tests[i].expected1lsb ||
                 produced != tests[i].expectedProduced ||
                 result.status != tests[i].expectedStatus || result.context != 0x0A || result.operation != tests[i].expectedOperation || result.detail != 0
             ) {
@@ -733,10 +739,10 @@ int main() {
                     tests[i].expectedStatus,
                     tests[i].expectedOperation);
                 std::printf("  actual   output=%02X%02X %02X%02X produced=%lu status=0x%02X context=0x%02X operation=0x%02X detail=0x%02X\n",
-                    output[0].msb,
-                    output[0].lsb,
-                    output[1].msb,
-                    output[1].lsb,
+                    utf16le_byte(output[0], 1),
+                    utf16le_byte(output[0], 0),
+                    utf16le_byte(output[1], 1),
+                    utf16le_byte(output[1], 0),
                     (unsigned long) produced,
                     result.status,
                     result.context,
@@ -746,10 +752,10 @@ int main() {
             } else {
                 std::printf("PASS: catte_utf16le_encode %s -> %02X%02X %02X%02X\n",
                     tests[i].name,
-                    output[0].msb,
-                    output[0].lsb,
-                    output[1].msb,
-                    output[1].lsb);
+                    utf16le_byte(output[0], 1),
+                    utf16le_byte(output[0], 0),
+                    utf16le_byte(output[1], 1),
+                    utf16le_byte(output[1], 0));
             }
         }
     }
@@ -784,10 +790,8 @@ int main() {
             CODEPOINT codepoint;
             NUINT consumed;
 
-            input[0].msb = tests[i].input0msb;
-            input[0].lsb = tests[i].input0lsb;
-            input[1].msb = tests[i].input1msb;
-            input[1].lsb = tests[i].input1lsb;
+            input[0] = UTF16LE_CODE_UNIT(tests[i].input0msb, tests[i].input0lsb);
+            input[1] = UTF16LE_CODE_UNIT(tests[i].input1msb, tests[i].input1lsb);
 
             codepoint = CODEPOINT(0xFF, 0xFF, 0xFF, 0xFF);
             consumed = 123;
@@ -842,14 +846,14 @@ int main() {
         UTF16LE_CODE_UNIT input[8];
         NUINT length = 0;
 
-        input[0].msb = 0x00; input[0].lsb = 0x41; // U+0041
-        input[1].msb = 0xD8; input[1].lsb = 0x3D; // U+1F600 high
-        input[2].msb = 0xDE; input[2].lsb = 0x00; // U+1F600 low
-        input[3].msb = 0xD8; input[3].lsb = 0x41; // U+2070E high
-        input[4].msb = 0xDF; input[4].lsb = 0x0E; // U+2070E low
-        input[5].msb = 0x20; input[5].lsb = 0xAC; // U+20AC
-        input[6].msb = 0x00; input[6].lsb = 0x00; // NUL
-        input[7].msb = 0x00; input[7].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0x00, 0x41); // U+0041
+        input[1] = UTF16LE_CODE_UNIT(0xD8, 0x3D); // U+1F600 high
+        input[2] = UTF16LE_CODE_UNIT(0xDE, 0x00); // U+1F600 low
+        input[3] = UTF16LE_CODE_UNIT(0xD8, 0x41); // U+2070E high
+        input[4] = UTF16LE_CODE_UNIT(0xDF, 0x0E); // U+2070E low
+        input[5] = UTF16LE_CODE_UNIT(0x20, 0xAC); // U+20AC
+        input[6] = UTF16LE_CODE_UNIT(0x00, 0x00); // NUL
+        input[7] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_length(input, &length);
 
@@ -872,11 +876,11 @@ int main() {
         UTF16LE_CODE_UNIT input[5];
         NUINT length = 0;
 
-        input[0].msb = 0xFE; input[0].lsb = 0xFF; // BOM U+FEFF
-        input[1].msb = 0x00; input[1].lsb = 0x41; // U+0041
-        input[2].msb = 0xD8; input[2].lsb = 0x3D; // U+1F600 high
-        input[3].msb = 0xDE; input[3].lsb = 0x00; // U+1F600 low
-        input[4].msb = 0x00; input[4].lsb = 0x00; // NUL
+        input[0] = UTF16LE_CODE_UNIT(0xFE, 0xFF); // BOM U+FEFF
+        input[1] = UTF16LE_CODE_UNIT(0x00, 0x41); // U+0041
+        input[2] = UTF16LE_CODE_UNIT(0xD8, 0x3D); // U+1F600 high
+        input[3] = UTF16LE_CODE_UNIT(0xDE, 0x00); // U+1F600 low
+        input[4] = UTF16LE_CODE_UNIT(0x00, 0x00); // NUL
 
         result = utf16le_length(input, &length);
 
@@ -899,9 +903,9 @@ int main() {
         UTF16LE_CODE_UNIT input[3];
         NUINT length = 123;
 
-        input[0].msb = 0x00; input[0].lsb = 0x41;
-        input[1].msb = 0xD8; input[1].lsb = 0x3D; // high surrogate without valid low surrogate
-        input[2].msb = 0x00; input[2].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0x00, 0x41);
+        input[1] = UTF16LE_CODE_UNIT(0xD8, 0x3D); // high surrogate without valid low surrogate
+        input[2] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_length(input, &length);
 
@@ -1062,9 +1066,9 @@ int main() {
         result = ascii_to_utf16le(input, output, 3);
 
         if (
-            output[0].msb != 0x00 || output[0].lsb != 'A' ||
-            output[1].msb != 0x00 || output[1].lsb != 'B' ||
-            output[2].msb != 0x00 || output[2].lsb != 0x00 ||
+            utf16le_byte(output[0], 1) != 0x00 || utf16le_byte(output[0], 0) != 'A' ||
+            utf16le_byte(output[1], 1) != 0x00 || utf16le_byte(output[1], 0) != 'B' ||
+            utf16le_byte(output[2], 1) != 0x00 || utf16le_byte(output[2], 0) != 0x00 ||
             result.status != STATUS_CODE_SUCCESS || result.context != 0x0F || result.operation != 0x05 || result.detail != 0
         ) {
             std::printf("FAIL: catte_ascii_to_utf16le ASCII direct\n");
@@ -1081,9 +1085,9 @@ int main() {
         result = ascii_to_utf16le(input, output, 3);
 
         if (
-            output[0].msb != 0x00 || output[0].lsb != 'A' ||
-            output[1].msb != 0x00 || output[1].lsb != '?' ||
-            output[2].msb != 0x00 || output[2].lsb != 0x00 ||
+            utf16le_byte(output[0], 1) != 0x00 || utf16le_byte(output[0], 0) != 'A' ||
+            utf16le_byte(output[1], 1) != 0x00 || utf16le_byte(output[1], 0) != '?' ||
+            utf16le_byte(output[2], 1) != 0x00 || utf16le_byte(output[2], 0) != 0x00 ||
             result.status != STATUS_CODE_WARNING_PARTIAL || result.context != 0x0F || result.operation != 0x05 || result.detail != 0
         ) {
             std::printf("FAIL: catte_ascii_to_utf16le invalid ASCII fallback\n");
@@ -1180,10 +1184,10 @@ int main() {
         result = cp1252_to_utf16le(input, output, 4);
 
         if (
-            output[0].msb != 0x00 || output[0].lsb != 'A' ||
-            output[1].msb != 0x20 || output[1].lsb != 0xAC ||
-            output[2].msb != 0x00 || output[2].lsb != '?' ||
-            output[3].msb != 0x00 || output[3].lsb != 0x00 ||
+            utf16le_byte(output[0], 1) != 0x00 || utf16le_byte(output[0], 0) != 'A' ||
+            utf16le_byte(output[1], 1) != 0x20 || utf16le_byte(output[1], 0) != 0xAC ||
+            utf16le_byte(output[2], 1) != 0x00 || utf16le_byte(output[2], 0) != '?' ||
+            utf16le_byte(output[3], 1) != 0x00 || utf16le_byte(output[3], 0) != 0x00 ||
             result.status != STATUS_CODE_WARNING_PARTIAL || result.context != 0x12 || result.operation != 0x07 || result.detail != 0
         ) {
             std::printf("FAIL: catte_cp1252_to_utf16le euro + undefined fallback\n");
@@ -1231,15 +1235,15 @@ int main() {
                 if (capacity < required) {
                     if (result.status != STATUS_CODE_ERROR_BUFFER_OVERFLOW ||
                         result.context != 0x12 || result.operation != (capacity == 0 ? 0x03 : 0x06) ||
-                        result.detail != 0 || output[0].msb != 0xAA || output[0].lsb != 0x55) {
+                        result.detail != 0 || utf16le_byte(output[0], 1) != 0xAA || utf16le_byte(output[0], 0) != 0x55) {
                         std::printf("FAIL: CP1252 -> UTF-16LE capacity at 0x%02X\n", unit);
                         failed++;
                     }
                 } else {
                     if (result.status != expected || result.context != 0x12 ||
                         result.operation != 0x07 || result.detail != 0 ||
-                        (unit != 0 && (output[0].msb != high || output[0].lsb != low)) ||
-                        output[required - 1].msb != 0 || output[required - 1].lsb != 0) {
+                        (unit != 0 && (utf16le_byte(output[0], 1) != high || utf16le_byte(output[0], 0) != low)) ||
+                        utf16le_byte(output[required - 1], 1) != 0 || utf16le_byte(output[required - 1], 0) != 0) {
                         std::printf("FAIL: CP1252 -> UTF-16LE mapping at 0x%02X\n", unit);
                         failed++;
                     }
@@ -1248,7 +1252,7 @@ int main() {
                 // Neither overflow nor success may write past the converted string or capacity.
                 NUINT written = capacity < required ? 0 : required;
                 for (NUINT i = written; i < 3; ++i) {
-                    if (output[i].msb != 0xAA || output[i].lsb != 0x55) {
+                    if (utf16le_byte(output[i], 1) != 0xAA || utf16le_byte(output[i], 0) != 0x55) {
                         std::printf("FAIL: CP1252 -> UTF-16LE unexpected write at 0x%02X\n", unit);
                         failed++;
                     }
@@ -1360,13 +1364,13 @@ int main() {
         result = utf8_to_utf16le(input, output, 7);
 
         if (
-            output[0].msb != 0x00 || output[0].lsb != 'A' ||
-            output[1].msb != 0x20 || output[1].lsb != 0xAC ||
-            output[2].msb != 0xD8 || output[2].lsb != 0x3D ||
-            output[3].msb != 0xDE || output[3].lsb != 0x00 ||
-            output[4].msb != 0xD8 || output[4].lsb != 0x41 ||
-            output[5].msb != 0xDF || output[5].lsb != 0x0E ||
-            output[6].msb != 0x00 || output[6].lsb != 0x00 ||
+            utf16le_byte(output[0], 1) != 0x00 || utf16le_byte(output[0], 0) != 'A' ||
+            utf16le_byte(output[1], 1) != 0x20 || utf16le_byte(output[1], 0) != 0xAC ||
+            utf16le_byte(output[2], 1) != 0xD8 || utf16le_byte(output[2], 0) != 0x3D ||
+            utf16le_byte(output[3], 1) != 0xDE || utf16le_byte(output[3], 0) != 0x00 ||
+            utf16le_byte(output[4], 1) != 0xD8 || utf16le_byte(output[4], 0) != 0x41 ||
+            utf16le_byte(output[5], 1) != 0xDF || utf16le_byte(output[5], 0) != 0x0E ||
+            utf16le_byte(output[6], 1) != 0x00 || utf16le_byte(output[6], 0) != 0x00 ||
             result.status != STATUS_CODE_SUCCESS || result.context != 0x15 || result.operation != 0x07 || result.detail != 0
         ) {
             std::printf("FAIL: catte_utf8_to_utf16le BOM + mixed Unicode\n");
@@ -1400,12 +1404,12 @@ int main() {
         UTF16LE_CODE_UNIT input[6];
         BYTE output[4];
 
-        input[0].msb = 0xFE; input[0].lsb = 0xFF; // BOM
-        input[1].msb = 0x00; input[1].lsb = 'A';
-        input[2].msb = 0x20; input[2].lsb = 0xAC;
-        input[3].msb = 0xD8; input[3].lsb = 0x3D;
-        input[4].msb = 0xDE; input[4].lsb = 0x00;
-        input[5].msb = 0x00; input[5].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0xFE, 0xFF); // BOM
+        input[1] = UTF16LE_CODE_UNIT(0x00, 'A');
+        input[2] = UTF16LE_CODE_UNIT(0x20, 0xAC);
+        input[3] = UTF16LE_CODE_UNIT(0xD8, 0x3D);
+        input[4] = UTF16LE_CODE_UNIT(0xDE, 0x00);
+        input[5] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_to_ascii(input, output, 4);
 
@@ -1427,9 +1431,9 @@ int main() {
         UTF16LE_CODE_UNIT input[3];
         BYTE output[2];
 
-        input[0].msb = 0x00; input[0].lsb = 'A';
-        input[1].msb = 0x00; input[1].lsb = 'B';
-        input[2].msb = 0x00; input[2].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0x00, 'A');
+        input[1] = UTF16LE_CODE_UNIT(0x00, 'B');
+        input[2] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_to_ascii(input, output, 2);
 
@@ -1448,12 +1452,12 @@ int main() {
         UTF16LE_CODE_UNIT input[6];
         BYTE output[4];
 
-        input[0].msb = 0xFE; input[0].lsb = 0xFF; // BOM
-        input[1].msb = 0x00; input[1].lsb = 'A';
-        input[2].msb = 0x20; input[2].lsb = 0xAC;
-        input[3].msb = 0xD8; input[3].lsb = 0x3D;
-        input[4].msb = 0xDE; input[4].lsb = 0x00;
-        input[5].msb = 0x00; input[5].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0xFE, 0xFF); // BOM
+        input[1] = UTF16LE_CODE_UNIT(0x00, 'A');
+        input[2] = UTF16LE_CODE_UNIT(0x20, 0xAC);
+        input[3] = UTF16LE_CODE_UNIT(0xD8, 0x3D);
+        input[4] = UTF16LE_CODE_UNIT(0xDE, 0x00);
+        input[5] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_to_cp1252(input, output, 4);
 
@@ -1475,9 +1479,9 @@ int main() {
         UTF16LE_CODE_UNIT input[3];
         BYTE output[2];
 
-        input[0].msb = 0x00; input[0].lsb = 'A';
-        input[1].msb = 0x00; input[1].lsb = 'B';
-        input[2].msb = 0x00; input[2].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0x00, 'A');
+        input[1] = UTF16LE_CODE_UNIT(0x00, 'B');
+        input[2] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_to_cp1252(input, output, 2);
 
@@ -1496,13 +1500,13 @@ int main() {
         UTF16LE_CODE_UNIT input[7];
         BYTE output[13];
 
-        input[0].msb = 0xFE; input[0].lsb = 0xFF; // BOM
-        input[1].msb = 0x00; input[1].lsb = 'A';
-        input[2].msb = 0x20; input[2].lsb = 0xAC;
-        input[3].msb = 0xD8; input[3].lsb = 0x3D;
-        input[4].msb = 0xDE; input[4].lsb = 0x00;
-        input[5].msb = 0xD8; input[5].lsb = 0x41;
-        input[6].msb = 0xDF; input[6].lsb = 0x0E;
+        input[0] = UTF16LE_CODE_UNIT(0xFE, 0xFF); // BOM
+        input[1] = UTF16LE_CODE_UNIT(0x00, 'A');
+        input[2] = UTF16LE_CODE_UNIT(0x20, 0xAC);
+        input[3] = UTF16LE_CODE_UNIT(0xD8, 0x3D);
+        input[4] = UTF16LE_CODE_UNIT(0xDE, 0x00);
+        input[5] = UTF16LE_CODE_UNIT(0xD8, 0x41);
+        input[6] = UTF16LE_CODE_UNIT(0xDF, 0x0E);
 
         // Need terminator after the CJK pair
         {
@@ -1512,8 +1516,7 @@ int main() {
             for (i = 0; i < 7; ++i) {
                 terminated[i] = input[i];
             }
-            terminated[7].msb = 0x00;
-            terminated[7].lsb = 0x00;
+            terminated[7] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
             result = utf16le_to_utf8(terminated, output, 13);
         }
@@ -1545,9 +1548,9 @@ int main() {
         UTF16LE_CODE_UNIT input[3];
         BYTE output[4];
 
-        input[0].msb = 0xD8; input[0].lsb = 0x3D;
-        input[1].msb = 0xDE; input[1].lsb = 0x00;
-        input[2].msb = 0x00; input[2].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0xD8, 0x3D);
+        input[1] = UTF16LE_CODE_UNIT(0xDE, 0x00);
+        input[2] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_to_utf8(input, output, 4);
 
@@ -1639,9 +1642,9 @@ int main() {
         UTF16LE_CODE_UNIT input[3];
         BYTE output[4];
 
-        input[0].msb = 0xD8; input[0].lsb = 0x3D; // high surrogate
-        input[1].msb = 0x00; input[1].lsb = 'A';  // invalid low surrogate
-        input[2].msb = 0x00; input[2].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0xD8, 0x3D); // high surrogate
+        input[1] = UTF16LE_CODE_UNIT(0x00, 'A');  // invalid low surrogate
+        input[2] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_to_ascii(input, output, 4);
 
@@ -1664,9 +1667,9 @@ int main() {
         UTF16LE_CODE_UNIT input[3];
         BYTE output[4];
 
-        input[0].msb = 0xD8; input[0].lsb = 0x3D; // high surrogate
-        input[1].msb = 0x00; input[1].lsb = 'A';  // invalid low surrogate
-        input[2].msb = 0x00; input[2].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0xD8, 0x3D); // high surrogate
+        input[1] = UTF16LE_CODE_UNIT(0x00, 'A');  // invalid low surrogate
+        input[2] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_to_cp1252(input, output, 4);
 
@@ -1689,9 +1692,9 @@ int main() {
         UTF16LE_CODE_UNIT input[3];
         BYTE output[4];
 
-        input[0].msb = 0xD8; input[0].lsb = 0x3D; // high surrogate
-        input[1].msb = 0x00; input[1].lsb = 'A';  // invalid low surrogate
-        input[2].msb = 0x00; input[2].lsb = 0x00;
+        input[0] = UTF16LE_CODE_UNIT(0xD8, 0x3D); // high surrogate
+        input[1] = UTF16LE_CODE_UNIT(0x00, 'A');  // invalid low surrogate
+        input[2] = UTF16LE_CODE_UNIT(0x00, 0x00);
 
         result = utf16le_to_utf8(input, output, 4);
 
@@ -1793,8 +1796,8 @@ int main() {
                         return 1;
                     }
                     for (BYTE i = 0; i < expected16; ++i) {
-                        fingerprint = (NUINT) ((fingerprint * (NUINT) 33) ^ utf16le[i].lsb);
-                        fingerprint = (NUINT) ((fingerprint * (NUINT) 33) ^ utf16le[i].msb);
+                        fingerprint = (NUINT) ((fingerprint * (NUINT) 33) ^ utf16le_byte(utf16le[i], 0));
+                        fingerprint = (NUINT) ((fingerprint * (NUINT) 33) ^ utf16le_byte(utf16le[i], 1));
                     }
                     ++checked;
                 } while (++low != 0);
@@ -1843,21 +1846,25 @@ int main() {
         UTF16LE_CODE_UNIT units[2];
         CATALYST_UTF16LEW writable = units;
         UTF16LE_CODE_UNIT zero;
-        if (zero.lsb != 0 || zero.msb != 0) failed++;
+        if (utf16le_byte(zero, 0) != 0 || utf16le_byte(zero, 1) != 0) failed++;
         writable[0] = UTF16LE_CODE_UNIT(0x12, 0x34);
         writable[1] = UTF16LE_CODE_UNIT(0x56, 0x78);
         UTF16LE_CODE_UNIT copied(writable[0]);
-        if (copied.lsb != 0x34 || copied.msb != 0x12) failed++;
-        const unsigned char* bytes = (const unsigned char*) units;
+        if (utf16le_byte(copied, 0) != 0x34 || utf16le_byte(copied, 1) != 0x12) failed++;
+#if CATALYST_SUPPORTS_16BIT
+        if (units[0].value != (USHORT) 0x1234u || units[1].value != (USHORT) 0x5678u) failed++;
+#else
+        const BYTE* bytes = (const BYTE*) units;
+        if (bytes[0] != 0x34 || bytes[1] != 0x12 || bytes[2] != 0x78 || bytes[3] != 0x56) failed++;
+#endif
         if (sizeof(CATALYST_CODEPOINT) != 4 || sizeof(CATALYST_RESULT) != 4 ||
-            sizeof(CATALYST_UTF16LE_CODE_UNIT) != 2 || bytes[0] != 0x34 || bytes[1] != 0x12 ||
-            bytes[2] != 0x78 || bytes[3] != 0x56 || sizeof(NUINT) != sizeof(void*) ||
+            sizeof(CATALYST_UTF16LE_CODE_UNIT) != 2 || sizeof(NUINT) != sizeof(void*) ||
             CATALYST_SBYTE_MIN != -128 || CATALYST_SBYTE_MAX != 127) failed++;
 #if CATALYST_SUPPORTS_16BIT
         if (sizeof(USHORT) != 2 || CATALYST_SHORT_MIN != -32768L ||
             (USHORT) units[0] != (USHORT) 0x1234u) failed++;
         UTF16LE_CODE_UNIT numeric((USHORT) 0xABCDu);
-        if (numeric.msb != 0xAB || numeric.lsb != 0xCD) failed++;
+        if (utf16le_byte(numeric, 1) != 0xAB || utf16le_byte(numeric, 0) != 0xCD) failed++;
         numeric = (USHORT) 0x5678u;
         if ((USHORT) numeric != (USHORT) units[1]) failed++;
 #endif
