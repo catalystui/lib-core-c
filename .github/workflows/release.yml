@@ -192,13 +192,10 @@ jobs:
           $modules = 'catte', 'catmm', 'catrl', 'cattr', 'catoo'
           cmake --install target/publish --config Release --prefix "${PWD}/package"
           foreach ($module in $modules) {
-            foreach ($kind in 'test', 'perf') {
-              $name = "${kind}_${module}lib$suffix"
-              $program = Join-Path $output $name
-              if (!(Test-Path $program -PathType Leaf)) { throw "Missing $program" }
-              if ($kind -eq 'test') { & $program }
-              Copy-Item $program package/
-            }
+            $name = "test_${module}lib$suffix"
+            $program = Join-Path $output $name
+            if (!(Test-Path $program -PathType Leaf)) { throw "Missing $program" }
+            & $program
           }
           $name = "lib-core-c-$env:RELEASE_TAG-$env:TARGET_VENDOR-$env:TARGET_SYSTEM-$env:TARGET_ARCHITECTURE"
           New-Item -ItemType Directory -Force dist | Out-Null
