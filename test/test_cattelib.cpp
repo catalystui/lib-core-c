@@ -1207,6 +1207,56 @@ int main() {
         }
     }
 
+    // Every CP1252 byte, including NUL, must preserve the scalar mapping and buffer contract.
+    {
+        BYTE unit = 0;
+        do {
+            BYTE input[2] = { unit, 0 };
+            CODEPOINT codepoint;
+            RESULT decoded = cp1252_decode(input, &codepoint);
+            BYTE high = codepoint_byte(codepoint, 2);
+            BYTE low = codepoint_byte(codepoint, 3);
+            STATUS_CODE expected = status_code_is_warning(decoded.status) ?
+                STATUS_CODE_WARNING_PARTIAL : STATUS_CODE_SUCCESS;
+            NUINT required = unit == 0 ? 1 : 2;
+
+            for (NUINT capacity = 0; capacity <= 3; ++capacity) {
+                UTF16LE_CODE_UNIT output[3];
+                for (NUINT i = 0; i < 3; ++i) {
+                    output[i] = UTF16LE_CODE_UNIT(0xAA, 0x55);
+                }
+
+                result = cp1252_to_utf16le(input, output, capacity);
+
+                if (capacity < required) {
+                    if (result.status != STATUS_CODE_ERROR_BUFFER_OVERFLOW ||
+                        result.context != 0x12 || result.operation != (capacity == 0 ? 0x03 : 0x06) ||
+                        result.detail != 0 || output[0].msb != 0xAA || output[0].lsb != 0x55) {
+                        std::printf("FAIL: CP1252 -> UTF-16LE capacity at 0x%02X\n", unit);
+                        failed++;
+                    }
+                } else {
+                    if (result.status != expected || result.context != 0x12 ||
+                        result.operation != 0x07 || result.detail != 0 ||
+                        (unit != 0 && (output[0].msb != high || output[0].lsb != low)) ||
+                        output[required - 1].msb != 0 || output[required - 1].lsb != 0) {
+                        std::printf("FAIL: CP1252 -> UTF-16LE mapping at 0x%02X\n", unit);
+                        failed++;
+                    }
+                }
+
+                // Neither overflow nor success may write past the converted string or capacity.
+                NUINT written = capacity < required ? 0 : required;
+                for (NUINT i = written; i < 3; ++i) {
+                    if (output[i].msb != 0xAA || output[i].lsb != 0x55) {
+                        std::printf("FAIL: CP1252 -> UTF-16LE unexpected write at 0x%02X\n", unit);
+                        failed++;
+                    }
+                }
+            }
+        } while (++unit != 0);
+    }
+
     // ------------------------------------------------------------
     // UTF-8 -> ASCII
     // ------------------------------------------------------------

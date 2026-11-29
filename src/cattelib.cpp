@@ -800,47 +800,42 @@ CATALYST_RESULT catte_cp1252_to_utf16le(CATALYST_CP1252 cp1252, CATALYST_UTF16LE
     }
 
     STATUS_CODE status = STATUS_CODE_SUCCESS;
-    NUINT read = 0;
-    NUINT write = 0;
+    NUINT index = 0;
 
-    while (cp1252[read] != (BYTE) '\0') {
-        CODEPOINT codepoint;
-        BYTE high = 0;
-        BYTE low;
-        RESULT decodeResult;
+    while (cp1252[index] != (BYTE) '\0') {
+        if ((capacity - index) <= 1) {
+            return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x12, 0x06, 0);
+        }
 
-        if (cp1252[read] < (BYTE) 0x80u) {
-            low = cp1252[read];
+        BYTE unit = cp1252[index];
+
+        if (unit < (BYTE) 0x80u || unit >= (BYTE) 0xA0u) {
+            // Directly mapped code units need no intermediate codepoint.
+            utf16lew[index].msb = 0;
+            utf16lew[index].lsb = unit;
         } else {
-            decodeResult = catte_cp1252_decode(cp1252 + read, &codepoint);
+            CODEPOINT codepoint;
+            RESULT decodeResult = catte_cp1252_decode(cp1252 + index, &codepoint);
             if (status_code_is_warning(decodeResult.status)) {
                 status = STATUS_CODE_WARNING_PARTIAL;
             }
 
 #if CATALYST_SUPPORTS_32BIT
-            high = (BYTE) (codepoint.value >> 8);
-            low = (BYTE) codepoint.value;
+            utf16lew[index].msb = (BYTE) (codepoint.value >> 8);
+            utf16lew[index].lsb = (BYTE) codepoint.value;
 #else
-            high = codepoint.byte2;
-            low = codepoint.byte3;
+            utf16lew[index].msb = codepoint.byte2;
+            utf16lew[index].lsb = codepoint.byte3;
 #endif
         }
 
-        if ((capacity - write) <= 1) {
-            return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x12, 0x06, 0);
-        }
-
-        utf16lew[write].msb = high;
-        utf16lew[write].lsb = low;
-        ++read;
-        ++write;
+        ++index;
     }
 
-    utf16lew[write].msb = 0;
-    utf16lew[write].lsb = 0;
+    utf16lew[index].msb = 0;
+    utf16lew[index].lsb = 0;
     return RESULT(status, 0x12, 0x07, 0);
 }
-
 CATALYST_RESULT catte_utf8_to_ascii(CATALYST_UTF8 utf8, CATALYST_ASCIIW asciiw, CATALYST_NUINT capacity) {
     if (capacity == 0) {
         return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x13, 0x03, 0);
