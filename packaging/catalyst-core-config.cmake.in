@@ -1,22 +1,22 @@
 @PACKAGE_INIT@
 
 # Do not select a package built for a different declared system or pointer ABI.
-set(CatalystCore_VERSION_STRING "@METADATA_VERSION@")
-set(CatalystCore_TARGET_VENDOR "@TARGET_VENDOR@")
-set(CatalystCore_TARGET_SYSTEM "@TARGET_SYSTEM@")
-set(CatalystCore_TARGET_ARCHITECTURE "@TARGET_ARCHITECTURE@")
+set(catalyst-core_VERSION_STRING "@METADATA_VERSION@")
+set(catalyst-core_TARGET_VENDOR "@TARGET_VENDOR@")
+set(catalyst-core_TARGET_SYSTEM "@TARGET_SYSTEM@")
+set(catalyst-core_TARGET_ARCHITECTURE "@TARGET_ARCHITECTURE@")
 
 if(NOT "${CMAKE_SYSTEM_NAME}" STREQUAL "@CMAKE_SYSTEM_NAME@" OR
    (DEFINED CMAKE_SIZEOF_VOID_P AND NOT "${CMAKE_SIZEOF_VOID_P}" STREQUAL "@TARGET_SIZEOF_VOID_P@"))
-    set(CatalystCore_FOUND FALSE)
-    set(CatalystCore_NOT_FOUND_MESSAGE "Core was built for a different operating system or pointer width.")
+    set(catalyst-core_FOUND FALSE)
+    set(catalyst-core_NOT_FOUND_MESSAGE "Core was built for a different operating system or pointer width.")
     return()
 endif()
 foreach(FIELD VENDOR SYSTEM ARCHITECTURE)
     if(DEFINED TARGET_${FIELD} AND NOT "${TARGET_${FIELD}}" STREQUAL "" AND
-       NOT "${TARGET_${FIELD}}" STREQUAL "${CatalystCore_TARGET_${FIELD}}")
-        set(CatalystCore_FOUND FALSE)
-        set(CatalystCore_NOT_FOUND_MESSAGE "Core's target ${FIELD} does not match the consuming project.")
+       NOT "${TARGET_${FIELD}}" STREQUAL "${catalyst-core_TARGET_${FIELD}}")
+        set(catalyst-core_FOUND FALSE)
+        set(catalyst-core_NOT_FOUND_MESSAGE "Core's target ${FIELD} does not match the consuming project.")
         return()
     endif()
 endforeach()
@@ -26,7 +26,7 @@ if(@CATALYST_CORE_NEEDS_THREADS@)
     find_dependency(Threads)
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/CatalystCoreTargets.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/catalyst-core-targets.cmake")
 # configure_target supplies the real ABI name explicitly on Unix. CMake's
 # NO_SONAME build property only disables its automatic naming; the binary
 # does have a SONAME/install name. Restore that information for consumers.
@@ -47,4 +47,4 @@ foreach(MODULE catte catmm catrl cattr catoo)
         endif()
     endif()
 endforeach()
-check_required_components(CatalystCore)
+check_required_components(catalyst-core)

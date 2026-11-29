@@ -222,9 +222,9 @@ endif()
 # Preserve the existing runtime/development artifact layout in each install prefix.
 if(CATALYST_CORE_INSTALL)
     include(CMakePackageConfigHelpers)
-    set(CATALYST_CORE_PACKAGE_DIR "lib/cmake/CatalystCore")
+    set(CATALYST_CORE_PACKAGE_DIR "lib/cmake/catalyst-core")
     install(TARGETS catalyst_headers ${CATALYST_RELEASE_LIBRARIES}
-        EXPORT CatalystCoreTargets
+        EXPORT catalyst-core-targets
         RUNTIME DESTINATION .
         LIBRARY DESTINATION .
         ARCHIVE DESTINATION lib
@@ -246,28 +246,28 @@ if(CATALYST_CORE_INSTALL)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/cmakecfg.h"
         DESTINATION include)
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/NOTICE"
-        DESTINATION share/CatalystCore)
+        DESTINATION share/catalyst-core)
 
     set(CATALYST_CORE_NEEDS_THREADS FALSE)
     if(TARGET cattrlib_static AND NOT TARGET_PLATFORM_WIN32)
         set(CATALYST_CORE_NEEDS_THREADS TRUE)
     endif()
     configure_package_config_file(
-        "${PROJECT_SOURCE_DIR}/packaging/CatalystCoreConfig.cmake.in"
-        "${CMAKE_CURRENT_BINARY_DIR}/CatalystCoreConfig.cmake"
+        "${PROJECT_SOURCE_DIR}/packaging/catalyst-core-config.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/catalyst-core-config.cmake"
         INSTALL_DESTINATION "${CATALYST_CORE_PACKAGE_DIR}"
     )
     # Prerelease versions do not promise compatibility with other numeric versions.
     write_basic_package_version_file(
-        "${CMAKE_CURRENT_BINARY_DIR}/CatalystCoreConfigVersion.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/catalyst-core-config-version.cmake"
         VERSION "${METADATA_VERSION_MAJOR}.${METADATA_VERSION_MINOR}.${METADATA_VERSION_PATCH}"
         COMPATIBILITY ExactVersion
     )
-    install(EXPORT CatalystCoreTargets
+    install(EXPORT catalyst-core-targets
         NAMESPACE Catalyst::
         DESTINATION "${CATALYST_CORE_PACKAGE_DIR}")
     install(FILES
-        "${CMAKE_CURRENT_BINARY_DIR}/CatalystCoreConfig.cmake"
-        "${CMAKE_CURRENT_BINARY_DIR}/CatalystCoreConfigVersion.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/catalyst-core-config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/catalyst-core-config-version.cmake"
         DESTINATION "${CATALYST_CORE_PACKAGE_DIR}")
 endif()

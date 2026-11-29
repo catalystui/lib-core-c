@@ -130,25 +130,25 @@ Targets propagate public include directories, the generated target configuration
 
 #### Source dependency
 
-Use the same dependency name, `CatalystCore`, throughout a CMake build. Select an immutable Core revision via `CATALYST_CORE_REVISION`, and configure the consuming project using its target toolchain and the existing `TARGET_VENDOR`, `TARGET_SYSTEM`, and `TARGET_ARCHITECTURE` settings.
+Use the same dependency name, `catalyst-core`, throughout a CMake build. Select an immutable Core revision via `CATALYST_CORE_REVISION`, and configure the consuming project using its target toolchain and the existing `TARGET_VENDOR`, `TARGET_SYSTEM`, and `TARGET_ARCHITECTURE` settings.
 
 ```cmake
 include(FetchContent)
 
 if(NOT TARGET Catalyst::catalyst)
     FetchContent_Declare(
-        CatalystCore
+        catalyst-core
         GIT_REPOSITORY https://github.com/catalystui/lib-core-c.git
         GIT_TAG "${CATALYST_CORE_REVISION}"
         GIT_SUBMODULES cmake
     )
-    FetchContent_MakeAvailable(CatalystCore)
+    FetchContent_MakeAvailable(catalyst-core)
 endif()
 
 target_link_libraries(my_application PRIVATE Catalyst::catte_static)
 ```
 
-A parent project can declare the revision first or set `FETCHCONTENT_SOURCE_DIR_CATALYSTCORE` to an existing local checkout. Core's standalone verification programs and install rules default to disabled in nested builds; enable them explicitly with `CATALYST_CORE_BUILD_TESTS` and `CATALYST_CORE_INSTALL` when needed.
+A parent project can declare the revision first or set `FETCHCONTENT_SOURCE_DIR_CATALYST-CORE` to an existing local checkout. Core's standalone verification programs and install rules default to disabled in nested builds; enable them explicitly with `CATALYST_CORE_BUILD_TESTS` and `CATALYST_CORE_INSTALL` when needed.
 
 #### Installed dependency
 
@@ -163,7 +163,7 @@ cmake --install target/aclang17-darwin24.6-arm64 --config Release --prefix ./pac
 Use one prefix per target and configuration. The package preserves the runtime libraries and ABI aliases at its root, development archives/import libraries and linker aliases under `lib/`, and public headers under `include/`. Set `CMAKE_PREFIX_PATH` to this prefix when configuring a consuming project.
 
 ```cmake
-find_package(CatalystCore CONFIG REQUIRED)
+find_package(catalyst-core CONFIG REQUIRED)
 
 target_link_libraries(my_application PRIVATE Catalyst::catte_static)
 ```

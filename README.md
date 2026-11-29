@@ -110,7 +110,7 @@ Targets propagate public include paths, the generated configuration, shared-libr
 Extract a prebuilt package or install a source build into a dedicated prefix for its target and configuration. Set `CMAKE_PREFIX_PATH` to that prefix when configuring the consuming project.
 
 ```cmake
-find_package(CatalystCore CONFIG REQUIRED)
+find_package(catalyst-core CONFIG REQUIRED)
 
 target_link_libraries(my_application PRIVATE Catalyst::catte_static)
 ```
@@ -128,18 +128,18 @@ include(FetchContent)
 
 if(NOT TARGET Catalyst::catalyst)
     FetchContent_Declare(
-        CatalystCore
+        catalyst-core
         GIT_REPOSITORY https://github.com/catalystui/lib-core-c.git
         GIT_TAG "${CATALYST_CORE_REVISION}"
         GIT_SUBMODULES cmake
     )
-    FetchContent_MakeAvailable(CatalystCore)
+    FetchContent_MakeAvailable(catalyst-core)
 endif()
 
 target_link_libraries(my_application PRIVATE Catalyst::catte_static)
 ```
 
-Set `CATALYST_CORE_REVISION` to the intended immutable commit or release tag before declaring the dependency. Use the same dependency name, `CatalystCore`, throughout the build. Prerelease versions do not guarantee compatibility.
+Set `CATALYST_CORE_REVISION` to the intended immutable commit or release tag before declaring the dependency. Use the same dependency name, `catalyst-core`, throughout the build. Prerelease versions do not guarantee compatibility.
 
 ## AI-Assisted Development
 
