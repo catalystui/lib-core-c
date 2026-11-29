@@ -22,10 +22,12 @@ These libraries provide consistent, portable data representations and operations
 
 Core is designed around 8-bit arithmetic as its minimum compatibility requirement, taking advantage of wider numeric representations where beneficial without changing observable behavior. Its public interfaces target C90 and provide thin C++98-compatible wrappers. Platform-specific services require an appropriate native backend.
 
+Codepoints use native 32-bit unsigned values when available, and UTF-16LE code units use native 16-bit unsigned values when available. Both retain byte-based fallback representations and consistent C++ construction. Code-unit values are independent of host byte order; external UTF-16LE serialization requires explicit low-byte-first encoding rather than assuming the native buffer layout.
+
 ## Development Status
 
 > [!NOTE]
-> Core is in beta development (1.0.0-beta.1). Foundational types, text encoding, memory, collections, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
+> Core is in beta development (1.0.0-beta.3). Foundational types, text encoding, memory, collections, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
 
 The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 and C99/C++11 on x64 with GCC on Linux. It also verifies optional-width text encoding fallbacks and cross-compiles portable modules for 8-bit AVR targets. Cross-compilation does not establish runtime support on physical hardware.
 
