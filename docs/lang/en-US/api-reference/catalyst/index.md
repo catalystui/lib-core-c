@@ -412,19 +412,24 @@ typedef CATALYST_BYTE CATALYST_TEXT_ENCODING;
 
 #### CATALYST_CODEPOINT
 
-Represents a Unicode codepoint using four ordered bytes, independent of native integer byte order. Unicode codepoints range from U+0000 through U+10FFFF; Unicode scalar values exclude the surrogate range U+D800–U+DFFF. The structure itself does not validate these ranges.
+Represents a Unicode codepoint in four bytes. When `CATALYST_SUPPORTS_32BIT` is true, it stores the numeric value as a native `CATALYST_UINT`; otherwise it stores four most-significant-byte-first bytes. The numeric value is independent of native byte order, but object layout and alignment may differ. Do not serialize this structure as raw bytes or mix binaries built with different representations. Unicode codepoints range from U+0000 through U+10FFFF; Unicode scalar values exclude the surrogate range U+D800–U+DFFF. The structure itself does not validate these ranges.
 
 ```c
 typedef struct CATALYST_CODEPOINT {
+#if CATALYST_SUPPORTS_32BIT
+    CATALYST_UINT value;
+#else
     CATALYST_BYTE byte0;
     CATALYST_BYTE byte1;
     CATALYST_BYTE byte2;
     CATALYST_BYTE byte3;
+#endif
 } CATALYST_CODEPOINT;
 ```
 
 **Fields:**
 
+`value` — The unsigned 32-bit value, when supported. Otherwise the following fields apply:  
 `byte0` — Bits 31–24 (most significant byte).  
 `byte1` — Bits 23–16.  
 `byte2` — Bits 15–8.  
@@ -908,7 +913,7 @@ Constructors and assignments do not validate codepoint, code-unit, or result sem
 CODEPOINT();
 ```
 
-Initializes the default value. All four bytes are zero (U+0000).
+Initializes the numeric value to zero (U+0000).
 
 #### CODEPOINT field constructor
 
@@ -916,7 +921,7 @@ Initializes the default value. All four bytes are zero (U+0000).
 CODEPOINT(BYTE byte0, BYTE byte1, BYTE byte2, BYTE byte3);
 ```
 
-Initializes each field with its corresponding argument.
+Initializes the numeric value from four bytes in decreasing significance, regardless of storage representation.
 
 **Parameters:**
 
@@ -959,7 +964,7 @@ A reference to this object.
 explicit CODEPOINT(UINT value);
 ```
 
-Initializes the fields from the unsigned integer. The four bytes correspond to the integer from most significant to least significant.
+Initializes the stored unsigned integer directly.
 
 <span data-heading-badge="CATALYST_SUPPORTS_32BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_32BIT to be 1"></span>
 
@@ -973,7 +978,7 @@ Initializes the fields from the unsigned integer. The four bytes correspond to t
 CODEPOINT& operator=(UINT value);
 ```
 
-Assigns the fields from the unsigned integer using the same significance order as the numeric constructor.
+Assigns the stored unsigned integer directly.
 
 <span data-heading-badge="CATALYST_SUPPORTS_32BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_32BIT to be 1"></span>
 
@@ -991,13 +996,13 @@ A reference to this object.
 operator UINT() const;
 ```
 
-Converts the stored fields to an unsigned integer.
+Returns the stored unsigned integer directly.
 
 <span data-heading-badge="CATALYST_SUPPORTS_32BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_32BIT to be 1"></span>
 
 **Returns:**
 
-The integer formed from `byte0` through `byte3`, in decreasing significance.
+The stored numeric codepoint value.
 
 ### UTF16LE_CODE_UNIT members
 

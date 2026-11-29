@@ -120,12 +120,16 @@ enum {
     CATALYST_TEXT_ENCODING_UTF16LE = 0x4
 };
 
-/** Four-byte codepoint representation in most-significant-byte-first order. */
+/** Four-byte codepoint: native unsigned integer when supported, otherwise MSB-first bytes. */
 typedef struct CATALYST_CODEPOINT {
+#if CATALYST_SUPPORTS_32BIT
+    CATALYST_UINT value;
+#else
     CATALYST_BYTE byte0; /* Most significant byte */
     CATALYST_BYTE byte1;
     CATALYST_BYTE byte2;
     CATALYST_BYTE byte3; /* Least significant byte */
+#endif
 } CATALYST_CODEPOINT;
 typedef char CATALYST_requires_codepoint_layout[(sizeof(CATALYST_CODEPOINT) == 4) ? 1 : -1];
 

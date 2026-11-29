@@ -56,47 +56,41 @@ static const TEXT_ENCODING TEXT_ENCODING_UTF16LE = ::CATALYST_TEXT_ENCODING_UTF1
 
 struct CODEPOINT : public ::CATALYST_CODEPOINT {
     CODEPOINT() {
+#if CATALYST_SUPPORTS_32BIT
+        value = (UINT) 0;
+#else
         byte0 = (BYTE) 0;
         byte1 = (BYTE) 0;
         byte2 = (BYTE) 0;
         byte3 = (BYTE) 0;
+#endif
     }
     CODEPOINT(BYTE byte0, BYTE byte1, BYTE byte2, BYTE byte3) {
+#if CATALYST_SUPPORTS_32BIT
+        value = ((UINT) byte0 << 24) | ((UINT) byte1 << 16) | ((UINT) byte2 << 8) | (UINT) byte3;
+#else
         this->byte0 = byte0;
         this->byte1 = byte1;
         this->byte2 = byte2;
         this->byte3 = byte3;
+#endif
     }
-    CODEPOINT(const ::CATALYST_CODEPOINT& codepoint) {
-        byte0 = codepoint.byte0;
-        byte1 = codepoint.byte1;
-        byte2 = codepoint.byte2;
-        byte3 = codepoint.byte3;
-    }
+    CODEPOINT(const ::CATALYST_CODEPOINT& codepoint) : ::CATALYST_CODEPOINT(codepoint) {}
     CODEPOINT& operator=(const ::CATALYST_CODEPOINT& codepoint) {
-        byte0 = codepoint.byte0;
-        byte1 = codepoint.byte1;
-        byte2 = codepoint.byte2;
-        byte3 = codepoint.byte3;
+        ::CATALYST_CODEPOINT::operator=(codepoint);
         return *this;
     }
 
 #if CATALYST_SUPPORTS_32BIT
     explicit CODEPOINT(UINT value) {
-        byte0 = (BYTE) ((value >> 24) & (UINT) 0x000000FFu);
-        byte1 = (BYTE) ((value >> 16) & (UINT) 0x000000FFu);
-        byte2 = (BYTE) ((value >> 8)  & (UINT) 0x000000FFu);
-        byte3 = (BYTE) ( value        & (UINT) 0x000000FFu);
+        this->value = value;
     }
     CODEPOINT& operator=(UINT value) {
-        byte0 = (BYTE) ((value >> 24) & (UINT) 0x000000FFu);
-        byte1 = (BYTE) ((value >> 16) & (UINT) 0x000000FFu);
-        byte2 = (BYTE) ((value >> 8)  & (UINT) 0x000000FFu);
-        byte3 = (BYTE) ( value        & (UINT) 0x000000FFu);
+        this->value = value;
         return *this;
     }
     operator UINT() const {
-        return ((UINT) byte0 << 24) | ((UINT) byte1 << 16) | ((UINT) byte2 << 8) |  (UINT) byte3;
+        return value;
     }
 #endif
 };

@@ -120,7 +120,7 @@ Encodes one codepoint as ASCII. Codepoints outside U+0000–U+007F are replaced 
 CATALYST_CODEPOINT catte_ascii_decode(CATALYST_ASCII ascii);
 ```
 
-Decodes one readable ASCII code unit. Its byte becomes the least significant codepoint byte; the remaining bytes are zero. The ASCII range is not validated.
+Decodes one readable ASCII code unit. Its numeric value equals the code unit's byte value. The ASCII range is not validated.
 
 **Parameters:**
 

@@ -89,6 +89,20 @@ struct Utf16leDecodeTest {
     OPERATION_CODE expectedOperation;
 };
 
+// Read logical bytes, not the target-dependent object layout.
+static BYTE codepoint_byte(const CATALYST_CODEPOINT& codepoint, BYTE index) {
+#if CATALYST_SUPPORTS_32BIT
+    return (BYTE) (codepoint.value >> ((BYTE) ((3 - index) * 8)));
+#else
+    switch (index) {
+        case 0: return codepoint.byte0;
+        case 1: return codepoint.byte1;
+        case 2: return codepoint.byte2;
+        default: return codepoint.byte3;
+    }
+#endif
+}
+
 int main() {
     int failed = 0;
     RESULT result;
@@ -140,10 +154,10 @@ int main() {
         codepoint = ascii_decode(input);
 
         if (
-            codepoint.byte0 != 0 ||
-            codepoint.byte1 != 0 ||
-            codepoint.byte2 != 0 ||
-            codepoint.byte3 != (BYTE) 'Z'
+            codepoint_byte(codepoint, 0) != 0 ||
+            codepoint_byte(codepoint, 1) != 0 ||
+            codepoint_byte(codepoint, 2) != 0 ||
+            codepoint_byte(codepoint, 3) != (BYTE) 'Z'
         ) {
             std::printf("FAIL: catte_ascii_decode 'Z'\n");
             failed++;
@@ -223,10 +237,7 @@ int main() {
             CODEPOINT codepoint;
             BYTE output[1];
 
-            codepoint.byte0 = tests[i].byte0;
-            codepoint.byte1 = tests[i].byte1;
-            codepoint.byte2 = tests[i].byte2;
-            codepoint.byte3 = tests[i].byte3;
+            codepoint = CODEPOINT(tests[i].byte0, tests[i].byte1, tests[i].byte2, tests[i].byte3);
             output[0] = 0;
 
             result = cp1252_encode(codepoint, output);
@@ -301,18 +312,15 @@ int main() {
             CODEPOINT codepoint;
 
             input[0] = tests[i].codeunit;
-            codepoint.byte0 = 0xFF;
-            codepoint.byte1 = 0xFF;
-            codepoint.byte2 = 0xFF;
-            codepoint.byte3 = 0xFF;
+            codepoint = CODEPOINT(0xFF, 0xFF, 0xFF, 0xFF);
 
             result = cp1252_decode(input, &codepoint);
 
             if (
-                codepoint.byte0 != tests[i].expectedByte0 ||
-                codepoint.byte1 != tests[i].expectedByte1 ||
-                codepoint.byte2 != tests[i].expectedByte2 ||
-                codepoint.byte3 != tests[i].expectedByte3 ||
+                codepoint_byte(codepoint, 0) != tests[i].expectedByte0 ||
+                codepoint_byte(codepoint, 1) != tests[i].expectedByte1 ||
+                codepoint_byte(codepoint, 2) != tests[i].expectedByte2 ||
+                codepoint_byte(codepoint, 3) != tests[i].expectedByte3 ||
                 result.status != tests[i].expectedStatus || result.context != 0x05 || result.operation != tests[i].expectedOperation || result.detail != 0
             ) {
                 std::printf("FAIL: catte_cp1252_decode %s\n", tests[i].name);
@@ -323,10 +331,10 @@ int main() {
                     tests[i].expectedByte3,
                     tests[i].expectedStatus);
                 std::printf("  actual   codepoint=%02X %02X %02X %02X status=0x%02X context=0x%02X operation=0x%02X detail=0x%02X\n",
-                    codepoint.byte0,
-                    codepoint.byte1,
-                    codepoint.byte2,
-                    codepoint.byte3,
+                    codepoint_byte(codepoint, 0),
+                    codepoint_byte(codepoint, 1),
+                    codepoint_byte(codepoint, 2),
+                    codepoint_byte(codepoint, 3),
                     result.status,
                     result.context,
                     result.operation,
@@ -335,10 +343,10 @@ int main() {
             } else {
                 std::printf("PASS: catte_cp1252_decode %s -> U+%02X%02X%02X%02X\n",
                     tests[i].name,
-                    codepoint.byte0,
-                    codepoint.byte1,
-                    codepoint.byte2,
-                    codepoint.byte3);
+                    codepoint_byte(codepoint, 0),
+                    codepoint_byte(codepoint, 1),
+                    codepoint_byte(codepoint, 2),
+                    codepoint_byte(codepoint, 3));
             }
         }
     }
@@ -433,10 +441,7 @@ int main() {
             BYTE output[4];
             NUINT produced;
 
-            codepoint.byte0 = tests[i].byte0;
-            codepoint.byte1 = tests[i].byte1;
-            codepoint.byte2 = tests[i].byte2;
-            codepoint.byte3 = tests[i].byte3;
+            codepoint = CODEPOINT(tests[i].byte0, tests[i].byte1, tests[i].byte2, tests[i].byte3);
 
             output[0] = 0;
             output[1] = 0;
@@ -541,19 +546,16 @@ int main() {
             input[2] = tests[i].input2;
             input[3] = tests[i].input3;
 
-            codepoint.byte0 = 0xFF;
-            codepoint.byte1 = 0xFF;
-            codepoint.byte2 = 0xFF;
-            codepoint.byte3 = 0xFF;
+            codepoint = CODEPOINT(0xFF, 0xFF, 0xFF, 0xFF);
             consumed = 123;
 
             result = utf8_decode(input, &codepoint, &consumed);
 
             if (
-                codepoint.byte0 != tests[i].expectedByte0 ||
-                codepoint.byte1 != tests[i].expectedByte1 ||
-                codepoint.byte2 != tests[i].expectedByte2 ||
-                codepoint.byte3 != tests[i].expectedByte3 ||
+                codepoint_byte(codepoint, 0) != tests[i].expectedByte0 ||
+                codepoint_byte(codepoint, 1) != tests[i].expectedByte1 ||
+                codepoint_byte(codepoint, 2) != tests[i].expectedByte2 ||
+                codepoint_byte(codepoint, 3) != tests[i].expectedByte3 ||
                 consumed != tests[i].expectedConsumed ||
                 result.status != tests[i].expectedStatus || result.context != 0x08 || result.operation != tests[i].expectedOperation || result.detail != tests[i].expectedDetail
             ) {
@@ -567,10 +569,10 @@ int main() {
                     tests[i].expectedStatus,
                     tests[i].expectedOperation);
                 std::printf("  actual   codepoint=%02X %02X %02X %02X consumed=%lu status=0x%02X context=0x%02X operation=0x%02X detail=0x%02X\n",
-                    codepoint.byte0,
-                    codepoint.byte1,
-                    codepoint.byte2,
-                    codepoint.byte3,
+                    codepoint_byte(codepoint, 0),
+                    codepoint_byte(codepoint, 1),
+                    codepoint_byte(codepoint, 2),
+                    codepoint_byte(codepoint, 3),
                     (unsigned long) consumed,
                     result.status,
                     result.context,
@@ -580,10 +582,10 @@ int main() {
             } else {
                 std::printf("PASS: catte_utf8_decode %s -> U+%02X%02X%02X%02X\n",
                     tests[i].name,
-                    codepoint.byte0,
-                    codepoint.byte1,
-                    codepoint.byte2,
-                    codepoint.byte3);
+                    codepoint_byte(codepoint, 0),
+                    codepoint_byte(codepoint, 1),
+                    codepoint_byte(codepoint, 2),
+                    codepoint_byte(codepoint, 3));
             }
         }
     }
@@ -703,10 +705,7 @@ int main() {
             UTF16LE_CODE_UNIT output[2];
             NUINT produced;
 
-            codepoint.byte0 = tests[i].byte0;
-            codepoint.byte1 = tests[i].byte1;
-            codepoint.byte2 = tests[i].byte2;
-            codepoint.byte3 = tests[i].byte3;
+            codepoint = CODEPOINT(tests[i].byte0, tests[i].byte1, tests[i].byte2, tests[i].byte3);
 
             output[0].msb = 0;
             output[0].lsb = 0;
@@ -790,19 +789,16 @@ int main() {
             input[1].msb = tests[i].input1msb;
             input[1].lsb = tests[i].input1lsb;
 
-            codepoint.byte0 = 0xFF;
-            codepoint.byte1 = 0xFF;
-            codepoint.byte2 = 0xFF;
-            codepoint.byte3 = 0xFF;
+            codepoint = CODEPOINT(0xFF, 0xFF, 0xFF, 0xFF);
             consumed = 123;
 
             result = utf16le_decode(input, &codepoint, &consumed);
 
             if (
-                codepoint.byte0 != tests[i].expectedByte0 ||
-                codepoint.byte1 != tests[i].expectedByte1 ||
-                codepoint.byte2 != tests[i].expectedByte2 ||
-                codepoint.byte3 != tests[i].expectedByte3 ||
+                codepoint_byte(codepoint, 0) != tests[i].expectedByte0 ||
+                codepoint_byte(codepoint, 1) != tests[i].expectedByte1 ||
+                codepoint_byte(codepoint, 2) != tests[i].expectedByte2 ||
+                codepoint_byte(codepoint, 3) != tests[i].expectedByte3 ||
                 consumed != tests[i].expectedConsumed ||
                 result.status != tests[i].expectedStatus || result.context != 0x0B || result.operation != tests[i].expectedOperation || result.detail != 0
             ) {
@@ -816,10 +812,10 @@ int main() {
                     tests[i].expectedStatus,
                     tests[i].expectedOperation);
                 std::printf("  actual   codepoint=%02X %02X %02X %02X consumed=%lu status=0x%02X context=0x%02X operation=0x%02X detail=0x%02X\n",
-                    codepoint.byte0,
-                    codepoint.byte1,
-                    codepoint.byte2,
-                    codepoint.byte3,
+                    codepoint_byte(codepoint, 0),
+                    codepoint_byte(codepoint, 1),
+                    codepoint_byte(codepoint, 2),
+                    codepoint_byte(codepoint, 3),
                     (unsigned long) consumed,
                     result.status,
                     result.context,
@@ -829,10 +825,10 @@ int main() {
             } else {
                 std::printf("PASS: catte_utf16le_decode %s -> U+%02X%02X%02X%02X\n",
                     tests[i].name,
-                    codepoint.byte0,
-                    codepoint.byte1,
-                    codepoint.byte2,
-                    codepoint.byte3);
+                    codepoint_byte(codepoint, 0),
+                    codepoint_byte(codepoint, 1),
+                    codepoint_byte(codepoint, 2),
+                    codepoint_byte(codepoint, 3));
             }
         }
     }
@@ -1725,7 +1721,7 @@ int main() {
                         r.operation != (expected8 == 1 ? (low == 0 ? 0x04 : 0x05) :
                             expected8 == 2 ? 0x08 : expected8 == 3 ? 0x0E : 0x15) ||
                         r.detail != 0 || consumed != produced ||
-                        decoded.byte0 != 0 || decoded.byte1 != high || decoded.byte2 != middle || decoded.byte3 != low) {
+                        codepoint_byte(decoded, 0) != 0 || codepoint_byte(decoded, 1) != high || codepoint_byte(decoded, 2) != middle || codepoint_byte(decoded, 3) != low) {
                         std::printf("FAIL: exhaustive UTF-8 roundtrip\n");
                         return 1;
                     }
@@ -1742,7 +1738,7 @@ int main() {
                     if (r.status != STATUS_CODE_SUCCESS || r.context != 0x0B ||
                         r.operation != (expected16 == 1 ? (middle == 0 && low == 0 ? 0x04 : 0x06) : 0x08) ||
                         r.detail != 0 || consumed != produced ||
-                        decoded.byte0 != 0 || decoded.byte1 != high || decoded.byte2 != middle || decoded.byte3 != low) {
+                        codepoint_byte(decoded, 0) != 0 || codepoint_byte(decoded, 1) != high || codepoint_byte(decoded, 2) != middle || codepoint_byte(decoded, 3) != low) {
                         std::printf("FAIL: exhaustive UTF-16LE roundtrip\n");
                         return 1;
                     }
@@ -1778,6 +1774,21 @@ int main() {
     // Verify the public representations, shared C/C++ array type, and scalar conveniences.
     {
         CODEPOINT codepoint(0x00, 0x10, 0xFF, 0xFF);
+#if CATALYST_SUPPORTS_32BIT
+        CATALYST_CODEPOINT raw = { (UINT) 0x0010FFFFu };
+        if (codepoint.value != raw.value) failed++;
+        codepoint = (UINT) 0x12345678u;
+        if (codepoint.value != (UINT) 0x12345678u) failed++;
+#else
+        CATALYST_CODEPOINT raw = { 0x00, 0x10, 0xFF, 0xFF };
+        const BYTE* rawBytes = (const BYTE*) &raw;
+        if (rawBytes[0] != 0 || rawBytes[1] != 0x10 || rawBytes[2] != 0xFF || rawBytes[3] != 0xFF) failed++;
+#endif
+        codepoint = raw;
+        CODEPOINT copy(raw);
+        if (sizeof(CODEPOINT) != sizeof(CATALYST_CODEPOINT) ||
+            codepoint_byte(copy, 0) != 0 || codepoint_byte(copy, 1) != 0x10 ||
+            codepoint_byte(copy, 2) != 0xFF || codepoint_byte(copy, 3) != 0xFF) failed++;
         RESULT result(0x83, 0x08, 0x0F, 0x02);
         UTF16LE_CODE_UNIT units[2];
         CATALYST_UTF16LEW writable = units;

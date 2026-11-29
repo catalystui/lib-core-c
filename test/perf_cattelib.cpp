@@ -677,10 +677,14 @@ static void prepare(const Benchmark& benchmark, const Workload& work, BYTE pairs
 
 static BOOL matches(const Benchmark& benchmark, const NativeData& native, const CatalystData& comparison) {
     if (native.status != comparison.status || native.count != comparison.count) return FALSE;
+#if CATALYST_SUPPORTS_32BIT
+    if (native.scalar != comparison.scalar.value) return FALSE;
+#else
     if ((BYTE) (native.scalar >> 24) != comparison.scalar.byte0 ||
         (BYTE) (native.scalar >> 16) != comparison.scalar.byte1 ||
         (BYTE) (native.scalar >> 8) != comparison.scalar.byte2 ||
         (BYTE) native.scalar != comparison.scalar.byte3) return FALSE;
+#endif
     for (BYTE i = 0; i < PERF_BYTES; ++i) {
         BYTE actual = benchmark.destination == PERF_UTF16LE
             ? ((i & 1) ? comparison.output16[i / 2].msb : comparison.output16[i / 2].lsb)

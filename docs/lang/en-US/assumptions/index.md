@@ -23,7 +23,7 @@ The C++ aliases of C types preserve their representations. The compiled librarie
 
 ## Numerics and Arithmetic
 
-**Eight-bit arithmetic is Core's minimum compatibility guarantee, not its performance target. Core uses Catalyst's numerical guarantees to remain portable while taking advantage of available representations.**
+**Eight-bit arithmetic is Core's minimum compatibility guarantee, not its performance target. Core uses Catalyst's numerical guarantees to remain portable while taking advantage of available representations.** When alternative arithmetic paths are useful, select them at compile time in descending order (64-bit, 32-bit, 16-bit, 8-bit fallback), without adding redundant paths.
 
 ### Numeric Representations
 
