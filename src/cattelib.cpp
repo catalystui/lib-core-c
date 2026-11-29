@@ -568,6 +568,7 @@ CATALYST_RESULT catte_utf16le_decode(CATALYST_UTF16LE utf16le, CATALYST_CODEPOIN
     // Zero out the codepoint
 #if CATALYST_SUPPORTS_16BIT
     USHORT first = utf16le[0].value;
+    USHORT type = (USHORT) (first >> 10);
 #else
     BYTE codeunit0 = utf16le[0].msb;
     BYTE codeunit1 = utf16le[0].lsb;
@@ -586,7 +587,7 @@ CATALYST_RESULT catte_utf16le_decode(CATALYST_UTF16LE utf16le, CATALYST_CODEPOIN
 
     // Low surrogate without preceding high surrogate
 #if CATALYST_SUPPORTS_16BIT
-    if (first >= (USHORT) 0xDC00u && first <= (USHORT) 0xDFFFu) {
+    if (type == (USHORT) 0x37u) {
 #else
     if (codeunit0 >= (BYTE) 0xDCu && codeunit0 <= (BYTE) 0xDFu) {
 #endif
@@ -595,7 +596,7 @@ CATALYST_RESULT catte_utf16le_decode(CATALYST_UTF16LE utf16le, CATALYST_CODEPOIN
 
     // Not a surrogate pair, single code unit
 #if CATALYST_SUPPORTS_16BIT
-    if (first < (USHORT) 0xD800u || first > (USHORT) 0xDBFFu) {
+    if (type != (USHORT) 0x36u) {
 #if CATALYST_SUPPORTS_32BIT
         codepoint->value = (UINT) first;
 #else
@@ -612,7 +613,7 @@ CATALYST_RESULT catte_utf16le_decode(CATALYST_UTF16LE utf16le, CATALYST_CODEPOIN
     // Surrogate pair, must be followed by a low surrogate
 #if CATALYST_SUPPORTS_16BIT
     USHORT second = utf16le[1].value;
-    if (second < (USHORT) 0xDC00u || second > (USHORT) 0xDFFFu) {
+    if ((USHORT) (second >> 10) != (USHORT) 0x37u) {
 #else
     BYTE codeunit2 = utf16le[1].msb;
     BYTE codeunit3 = utf16le[1].lsb;
@@ -987,26 +988,29 @@ CATALYST_RESULT catte_utf8_to_utf16le(CATALYST_UTF8 utf8, CATALYST_UTF16LEW utf1
     NUINT write = 0;
 
     while (utf8[0] != (BYTE) '\0') {
-        CODEPOINT codepoint;
-        UTF16LE_CODE_UNIT output[2];
-        NUINT consumed;
-        NUINT produced;
-        RESULT decodeResult;
-        NUINT i;
+        BYTE first = utf8[0];
+        CATALYST_CODEPOINT codepoint;
+        NUINT consumed = 1;
+        BYTE produced = 1;
 
-        decodeResult = catte_utf8_decode(utf8, &codepoint, &consumed);
-        if (!status_code_is_success(decodeResult.status)) {
-            return RESULT(decodeResult.status, 0x15, 0x04, decodeResult.operation);
+        if (first >= (BYTE) 0x80u) {
+            RESULT decodeResult = catte_utf8_decode(utf8, &codepoint, &consumed);
+            if (!status_code_is_success(decodeResult.status)) {
+                return RESULT(decodeResult.status, 0x15, 0x04, decodeResult.operation);
+            }
+
+            // Only a valid four-byte UTF-8 sequence requires a surrogate pair.
+            produced = consumed == 4 ? (BYTE) 2 : (BYTE) 1;
         }
-
-        produced = encode_utf16le_scalar(codepoint, output);
 
         if (produced >= (capacity - write)) {
             return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x15, 0x06, 0);
         }
 
-        for (i = 0; i < produced; ++i) {
-            utf16lew[write + i] = output[i];
+        if (first < (BYTE) 0x80u) {
+            utf16lew[write] = UTF16LE_CODE_UNIT(0, first);
+        } else {
+            encode_utf16le_scalar(codepoint, utf16lew + write);
         }
 
         utf8 += consumed;

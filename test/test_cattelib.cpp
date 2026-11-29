@@ -1397,6 +1397,53 @@ int main() {
         }
     }
 
+    // Verify exact capacity, complete-scalar writes, and the untouched suffix.
+    {
+        BYTE input[] = {
+            'A', (BYTE) 0xC3u, (BYTE) 0xA9u,
+            (BYTE) 0xE2u, (BYTE) 0x82u, (BYTE) 0xACu,
+            (BYTE) 0xF0u, (BYTE) 0x9Fu, (BYTE) 0x98u, (BYTE) 0x80u, 0
+        };
+        BYTE expectedHigh[] = { 0, 0, 0x20, 0xD8, 0xDE, 0 };
+        BYTE expectedLow[] = { 'A', 0xE9, 0xAC, 0x3D, 0, 0 };
+        BYTE written[] = { 0, 0, 1, 2, 3, 3, 6, 6 };
+
+        for (NUINT capacity = 0; capacity <= 7; ++capacity) {
+            UTF16LE_CODE_UNIT output[7];
+            for (NUINT i = 0; i < 7; ++i) output[i] = UTF16LE_CODE_UNIT(0xAA, 0x55);
+            result = utf8_to_utf16le(input, output, capacity);
+            if (result.status != (capacity < 6 ? STATUS_CODE_ERROR_BUFFER_OVERFLOW : STATUS_CODE_SUCCESS) ||
+                result.context != 0x15 || result.operation != (capacity == 0 ? 0x03 : (capacity < 6 ? 0x06 : 0x07)) ||
+                result.detail != 0) {
+                std::printf("FAIL: UTF-8 -> UTF-16LE capacity result\n");
+                failed++;
+            }
+            for (NUINT i = 0; i < 7; ++i) {
+                BYTE high = i < written[capacity] ? expectedHigh[i] : (BYTE) 0xAA;
+                BYTE low = i < written[capacity] ? expectedLow[i] : (BYTE) 0x55;
+                if (utf16le_byte(output[i], 1) != high || utf16le_byte(output[i], 0) != low) {
+                    std::printf("FAIL: UTF-8 -> UTF-16LE capacity output\n");
+                    failed++;
+                }
+            }
+        }
+    }
+
+    // A malformed next character is diagnosed even when no output space remains.
+    {
+        BYTE input[] = { 'A', (BYTE) 0xC2u, 0 };
+        UTF16LE_CODE_UNIT output[2];
+        output[1] = UTF16LE_CODE_UNIT(0xAA, 0x55);
+        result = utf8_to_utf16le(input, output, 2);
+        if (result.status != STATUS_CODE_ERROR_MALFORMED_INPUT || result.context != 0x15 ||
+            result.operation != 0x04 || result.detail != 0x06 ||
+            utf16le_byte(output[0], 1) != 0 || utf16le_byte(output[0], 0) != 'A' ||
+            utf16le_byte(output[1], 1) != 0xAA || utf16le_byte(output[1], 0) != 0x55) {
+            std::printf("FAIL: UTF-8 -> UTF-16LE malformed input at capacity boundary\n");
+            failed++;
+        }
+    }
+
     // ------------------------------------------------------------
     // UTF-16LE -> ASCII
     // ------------------------------------------------------------
