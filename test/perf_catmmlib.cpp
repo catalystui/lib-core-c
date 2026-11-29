@@ -61,37 +61,37 @@ static catalyst::BOOL native_free(POINTERW* memory, NUINT, NUINT) {
 
 // Direct allocation baseline: no C heap or Catalyst allocator metadata.
 // The caller supplies the original extent, as the native API requires.
-#if TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_DARWIN || TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_DARWIN || TARGET_PLATFORM_LINUX
 
 static catalyst::BOOL os_alloc(POINTERW* memory, NUINT, NUINT size) {
     *memory = 0;
-#if TARGET_PLATFORM_WIN32
+        #if TARGET_PLATFORM_WIN32
     *memory = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (SIZE_T) size);
-#elif TARGET_PLATFORM_DARWIN
+        #elif TARGET_PLATFORM_DARWIN
     vm_address_t address = 0;
     if (vm_allocate(mach_task_self(), &address, (vm_size_t) size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS)
         return FALSE;
     *memory = (void*) address;
     if (*memory != 0) *(volatile unsigned char*) *memory = 0;
-#elif TARGET_PLATFORM_LINUX
+        #elif TARGET_PLATFORM_LINUX
     void* address = mmap(0, (size_t) size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (address == MAP_FAILED) return FALSE;
     *memory = address;
     if (*memory != 0) *(volatile unsigned char*) *memory = 0;
-#endif
+        #endif
     return *memory != 0 ? TRUE : FALSE;
 }
 
 static catalyst::BOOL os_free(POINTERW* memory, NUINT oldSize, NUINT) {
-#if TARGET_PLATFORM_WIN32
+        #if TARGET_PLATFORM_WIN32
     (void) oldSize;
     if (!HeapFree(GetProcessHeap(), 0, *memory)) return FALSE;
-#elif TARGET_PLATFORM_DARWIN
+        #elif TARGET_PLATFORM_DARWIN
     if (vm_deallocate(mach_task_self(), (vm_address_t) *memory, (vm_size_t) oldSize) != KERN_SUCCESS)
         return FALSE;
-#elif TARGET_PLATFORM_LINUX
+        #elif TARGET_PLATFORM_LINUX
     if (munmap(*memory, (size_t) oldSize) != 0) return FALSE;
-#endif
+        #endif
     *memory = 0;
     return TRUE;
 }
@@ -100,22 +100,22 @@ static catalyst::BOOL os_resize(POINTERW* memory, NUINT oldSize, NUINT size) {
     if (*memory == 0) return os_alloc(memory, 0, size);
     if (size == 0) return os_free(memory, oldSize, 0);
     if (size == oldSize) return TRUE;
-#if TARGET_PLATFORM_WIN32
+        #if TARGET_PLATFORM_WIN32
     void* replacement = HeapReAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, *memory, (SIZE_T) size);
     if (replacement == 0) return FALSE;
     *memory = replacement;
     return TRUE;
-#else
+        #else
     // Baseline mapping resize: reuse equal page extents, otherwise allocate/copy/free.
     // No private Core headers or prefix are needed for the native baseline.
-#if TARGET_PLATFORM_DARWIN
+            #if TARGET_PLATFORM_DARWIN
     if (vm_page_size != 0 &&
         ((vm_size_t) oldSize - 1) / vm_page_size == ((vm_size_t) size - 1) / vm_page_size) {
         if (size > oldSize)
             ::memset((unsigned char*) *memory + oldSize, 0, (size_t) (size - oldSize));
         return TRUE;
     }
-#endif
+            #endif
     void* replacement = 0;
     if (!os_alloc(&replacement, 0, size)) return FALSE;
     ::memcpy(replacement, *memory, (size_t) (oldSize < size ? oldSize : size));
@@ -126,23 +126,23 @@ static catalyst::BOOL os_resize(POINTERW* memory, NUINT oldSize, NUINT size) {
     }
     *memory = replacement;
     return TRUE;
-#endif
+        #endif
 }
 
-#if TARGET_PLATFORM_WIN32
+        #if TARGET_PLATFORM_WIN32
 static const char* osAllocName = "HeapAlloc";
 static const char* osResizeName = "HeapReAlloc";
 static const char* osFreeName = "HeapFree";
-#elif TARGET_PLATFORM_DARWIN
+        #elif TARGET_PLATFORM_DARWIN
 static const char* osAllocName = "vm_allocate";
 static const char* osResizeName = "page reuse / allocate-copy-free baseline";
 static const char* osFreeName = "vm_deallocate";
-#elif TARGET_PLATFORM_LINUX
+        #elif TARGET_PLATFORM_LINUX
 static const char* osAllocName = "mmap";
 static const char* osResizeName = "native allocate-copy-free";
 static const char* osFreeName = "munmap";
-#endif
-#endif
+        #endif
+    #endif
 
 #define ALLOCATOR(name, allocate, resize, release) \
     static catalyst::BOOL name##_alloc(POINTERW* memory, NUINT, NUINT size) { \
@@ -167,9 +167,9 @@ struct Allocator {
 };
 
 static const Allocator nativeAllocator = { native_alloc, native_resize, native_free };
-#if TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_DARWIN || TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_DARWIN || TARGET_PLATFORM_LINUX
 static const Allocator osAllocator = { os_alloc, os_resize, os_free };
-#endif
+    #endif
 static const Allocator directAllocator = { direct_alloc, direct_resize, direct_free };
 static const Allocator heapAllocator = { heap_alloc, heap_resize, heap_free };
 
@@ -243,12 +243,12 @@ static const AllocationBenchmark allocationBenchmarks[] = {
 // by the address-width ABI, not assumed processor arithmetic support.
 static const NUINT sizes[] = {
     8, 32,
-#if TARGET_SIZEOF_ADDRESS >= 2
+    #if TARGET_SIZEOF_ADDRESS >= 2
     128, 1024,
-#endif
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #endif
+    #if TARGET_SIZEOF_ADDRESS >= 4
     4096, 65536,
-#endif
+    #endif
 };
 
 // ------------------------------------------------------------
@@ -257,12 +257,12 @@ static const NUINT sizes[] = {
 enum Measurement { MEASURE_OK, MEASURE_CLOCK, MEASURE_FAIL };
 static const NUINT memorySizes[] = {
     0, 1, 8, 16, 32,
-#if TARGET_SIZEOF_ADDRESS >= 2
+    #if TARGET_SIZEOF_ADDRESS >= 2
     128, 256, 1024,
-#endif
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #endif
+    #if TARGET_SIZEOF_ADDRESS >= 4
     4096, 32768, 65536,
-#endif
+    #endif
 };
 
 static volatile SBYTE observedResult = 0;
@@ -341,13 +341,13 @@ static Measurement measure_memory(MemoryTrial& trial, unsigned long calls, unsig
 // Isolated allocation operations, with bounded live batches.
 // Setup, verification and cleanup are outside the timed region.
 // ------------------------------------------------------------
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #if TARGET_SIZEOF_ADDRESS >= 4
     enum { BATCH_CAPACITY = 64 };
-#elif TARGET_SIZEOF_ADDRESS >= 2
+    #elif TARGET_SIZEOF_ADDRESS >= 2
     enum { BATCH_CAPACITY = 8 };
-#else
+    #else
     enum { BATCH_CAPACITY = 2 };
-#endif
+    #endif
 
 struct AllocationTrial {
     const Allocator* allocator;
@@ -378,11 +378,11 @@ static Measurement measure_allocation(AllocationTrial& trial, unsigned long call
         trial.kind == RELEASE ? allocator.release : allocator.resize;
     AllocationOperation volatile operation = selected;
     catalyst::BYTE batchLimit = BATCH_CAPACITY;
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #if TARGET_SIZEOF_ADDRESS >= 4
     // Bound live large allocations to 256 KiB (not counting allocator metadata).
     NUINT extent = trial.oldSize > trial.newSize ? trial.oldSize : trial.newSize;
     while (batchLimit > 1 && extent > (NUINT) 262144 / batchLimit) batchLimit /= 2;
-#endif
+    #endif
     *ticks = 0;
     unsigned long completed = 0;
     while (completed < calls) {
@@ -391,7 +391,10 @@ static Measurement measure_allocation(AllocationTrial& trial, unsigned long call
         catalyst::BOOL ok = TRUE;
         if (trial.oldSize != 0) {
             for (catalyst::BYTE i = 0; i < count; ++i) {
-                if (!allocator.allocate(&blocks[i], 0, trial.oldSize)) { ok = FALSE; break; }
+                if (!allocator.allocate(&blocks[i], 0, trial.oldSize)) {
+                    ok = FALSE;
+                    break;
+                }
                 ::memset(blocks[i], 0xA5, (size_t) trial.oldSize);
             }
         }
@@ -401,7 +404,10 @@ static Measurement measure_allocation(AllocationTrial& trial, unsigned long call
         if (ok) {
             const std::clock_t start = std::clock();
             for (catalyst::BYTE i = 0; i < count; ++i) {
-                if (!operation(&blocks[i], trial.oldSize, trial.newSize)) { ok = FALSE; break; }
+                if (!operation(&blocks[i], trial.oldSize, trial.newSize)) {
+                    ok = FALSE;
+                    break;
+                }
                 observedResult = 0;
                 ++succeeded;
             }
@@ -462,18 +468,36 @@ static Measurement measure_warm(WarmTrial& trial, unsigned long calls, unsigned 
     const std::clock_t start = std::clock();
     for (unsigned long i = 0; ok && i < calls; ++i) {
         if (lifetime) {
-            if (!allocate(&memory, 0, trial.small)) { ok = FALSE; break; }
+            if (!allocate(&memory, 0, trial.small)) {
+                ok = FALSE;
+                break;
+            }
             owned = trial.small;
-            if (memory == 0) { ok = FALSE; break; }
+            if (memory == 0) {
+                ok = FALSE;
+                break;
+            }
             // Check representative bytes, then dirty them to exercise reuse.
-            if (!verify_allocation(memory, 0, owned, full)) { ok = FALSE; break; }
+            if (!verify_allocation(memory, 0, owned, full)) {
+                ok = FALSE;
+                break;
+            }
             ((volatile unsigned char*) memory)[0] = 0xA5;
             ((volatile unsigned char*) memory)[owned - (NUINT) 1] = 0xA5;
-            if (!release(&memory, owned, 0)) { ok = FALSE; break; }
+            if (!release(&memory, owned, 0)) {
+                ok = FALSE;
+                break;
+            }
             owned = 0;
-            if (memory != 0) { ok = FALSE; break; }
+            if (memory != 0) {
+                ok = FALSE;
+                break;
+            }
         } else if (trial.kind == WARM_RESIZE) {
-            if (!resize(&memory, owned, trial.large)) { ok = FALSE; break; }
+            if (!resize(&memory, owned, trial.large)) {
+                ok = FALSE;
+                break;
+            }
             if (!verify_allocation(memory, owned, trial.large, full)) {
                 owned = trial.large;
                 ok = FALSE;
@@ -481,11 +505,20 @@ static Measurement measure_warm(WarmTrial& trial, unsigned long calls, unsigned 
             }
             owned = trial.large;
             ((volatile unsigned char*) memory)[owned - (NUINT) 1] = 0xA5;
-            if (!resize(&memory, owned, trial.small)) { ok = FALSE; break; }
+            if (!resize(&memory, owned, trial.small)) {
+                ok = FALSE;
+                break;
+            }
             owned = trial.small;
-            if (!verify_allocation(memory, owned, owned, full)) { ok = FALSE; break; }
+            if (!verify_allocation(memory, owned, owned, full)) {
+                ok = FALSE;
+                break;
+            }
         } else {
-            if (!resize(&memory, owned, owned)) { ok = FALSE; break; }
+            if (!resize(&memory, owned, owned)) {
+                ok = FALSE;
+                break;
+            }
         }
         observedResult = 0;
     }
@@ -502,8 +535,16 @@ static Measurement measure_warm(WarmTrial& trial, unsigned long calls, unsigned 
 // ------------------------------------------------------------
 static unsigned long median(unsigned long* values) {
     unsigned long a = values[0], b = values[1], c = values[2];
-    if (a > b) { unsigned long t = a; a = b; b = t; }
-    if (b > c) { unsigned long t = b; b = c; c = t; }
+    if (a > b) {
+        unsigned long t = a;
+        a = b;
+        b = t;
+    }
+    if (b > c) {
+        unsigned long t = b;
+        b = c;
+        c = t;
+    }
     return a > b ? a : b;
 }
 
@@ -585,13 +626,14 @@ static void report_failure(const char* label, Measurement result, Summary& summa
 }
 
 template<typename Trial>
-static void benchmark_case(const char* label, Trial& native, Trial& comparison,
-                           Measurement (*measure)(Trial&, unsigned long, unsigned long*, catalyst::BOOL),
-                           unsigned long maxCalls, Summary& summary) {
+static void benchmark_case(const char* label, Trial& native, Trial& comparison, Measurement (*measure)(Trial&, unsigned long, unsigned long*, catalyst::BOOL), unsigned long maxCalls, Summary& summary) {
     unsigned long n = 0, c = 0;
     Measurement result = measure(native, 1, &n, TRUE);
     if (result == MEASURE_OK) result = measure(comparison, 1, &c, TRUE);
-    if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+    if (result != MEASURE_OK) {
+        report_failure(label, result, summary);
+        return;
+    }
 
     const unsigned long frequency = (unsigned long) CLOCKS_PER_SEC;
     unsigned long target = frequency / 100; // 10 ms per path.
@@ -609,7 +651,10 @@ static void benchmark_case(const char* label, Trial& native, Trial& comparison,
         const std::clock_t attemptStart = std::clock();
         result = measure(native, calls, &n, FALSE);
         if (result == MEASURE_OK) result = measure(comparison, calls, &c, FALSE);
-        if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+        if (result != MEASURE_OK) {
+            report_failure(label, result, summary);
+            return;
+        }
         unsigned long totalTicks = 0, attemptTicks = 0;
         if (!elapsed(calibrationStart, &totalTicks) || !elapsed(attemptStart, &attemptTicks)) {
             report_failure(label, MEASURE_CLOCK, summary);
@@ -643,11 +688,17 @@ static void benchmark_case(const char* label, Trial& native, Trial& comparison,
             result = measure(native, calls, &nativeSamples[sample], TRUE);
             if (result == MEASURE_OK) result = measure(comparison, calls, &catalystSamples[sample], TRUE);
         }
-        if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+        if (result != MEASURE_OK) {
+            report_failure(label, result, summary);
+            return;
+        }
     }
     n = median(nativeSamples);
     c = median(catalystSamples);
-    if (n == 0 || c == 0) { report_failure(label, MEASURE_CLOCK, summary); return; }
+    if (n == 0 || c == 0) {
+        report_failure(label, MEASURE_CLOCK, summary);
+        return;
+    }
     std::printf("  %-28s", label);
     print_nanoseconds(n, calls);
     print_nanoseconds(c, calls);
@@ -675,9 +726,7 @@ static void benchmark_case(const char* label, Trial& native, Trial& comparison,
     std::fflush(stdout);
 }
 
-static void benchmark_allocations(const Allocator& baseline, const Allocator& allocator, catalyst::BOOL managed,
-                                  const char* allocName, const char* resizeName, const char* freeName,
-                                  Summary& summary) {
+static void benchmark_allocations(const Allocator& baseline, const Allocator& allocator, catalyst::BOOL managed, const char* allocName, const char* resizeName, const char* freeName, Summary& summary) {
     for (catalyst::BYTE b = 0; b < sizeof(allocationBenchmarks) / sizeof(allocationBenchmarks[0]); ++b) {
         const AllocationBenchmark& benchmark = allocationBenchmarks[b];
         if (!managed && benchmark.kind != ALLOCATE && benchmark.kind != GROW &&
@@ -738,12 +787,12 @@ static void benchmark_warm_heap(Summary& summary) {
 /* Keep the standard C heap baseline and identical warm-cycle verification.
  * Probe the transition separately so the general workloads remain comparable. */
 static void benchmark_heap_boundary(Summary& summary) {
-#if TARGET_SIZEOF_ADDRESS >= 2
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #if TARGET_SIZEOF_ADDRESS >= 2
+        #if TARGET_SIZEOF_ADDRESS >= 4
     const NUINT boundary = (NUINT) 65536;
-#else
+        #else
     const NUINT boundary = (NUINT) 16384;
-#endif
+        #endif
     const NUINT extents[] = {
         (NUINT) (boundary - (NUINT) 16), (NUINT) (boundary - (NUINT) 1), boundary,
         (NUINT) (boundary + (NUINT) 1), (NUINT) (boundary + (NUINT) 16),
@@ -768,9 +817,9 @@ static void benchmark_heap_boundary(Summary& summary) {
         WarmTrial comparison = { &heapAllocator, WARM_RESIZE, boundary, size };
         benchmark_case(label, native, comparison, measure_warm, 1048576UL, summary);
     }
-#else
+    #else
     (void) summary;
-#endif
+    #endif
 }
 
 static void benchmark_memory(Summary& summary) {
@@ -825,13 +874,13 @@ int main() {
     std::printf("\n  %-28s %14s %14s %12s  %s\n", "Workload", "Baseline", "Catalyst", "Difference", "Assessment");
     std::printf("  -------------------------------------------------------------------------------------\n");
     Summary summary = { 0, 0, 0, 0, 0, 0, 0 };
-#if TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_DARWIN || TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_DARWIN || TARGET_PLATFORM_LINUX
     std::printf("\nDirect allocation (native OS baseline)\n");
     benchmark_allocations(osAllocator, directAllocator, FALSE, osAllocName, osResizeName, osFreeName, summary);
-#else
+    #else
     std::printf("\nDirect allocation: no native OS baseline available on this target.\n");
     summary.unavailable += 8;
-#endif
+    #endif
     std::printf("\nManaged allocation (warm reuse; one persistent block, standard C heap baseline)\n");
     std::printf("Payloads outside supported size classes bypass pooling; 64 KiB payloads can be pooled on supported wide-address targets.\n");
     benchmark_warm_heap(summary);

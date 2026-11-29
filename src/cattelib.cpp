@@ -325,8 +325,7 @@ CATALYST_RESULT catte_utf8_decode(CATALYST_UTF8 utf8, CATALYST_CODEPOINT* codepo
             return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x08, 0x07, 0);
         }
 #if CATALYST_SUPPORTS_32BIT
-        codepoint->value = ((UINT) (codeunit0 & (BYTE) 0x1Fu) << 6) |
-                           (UINT) (codeunit1 & (BYTE) 0x3Fu);
+        codepoint->value = ((UINT) (codeunit0 & (BYTE) 0x1Fu) << 6) | (UINT) (codeunit1 & (BYTE) 0x3Fu);
 #elif CATALYST_SUPPORTS_16BIT
         USHORT value = (USHORT) (((USHORT) (codeunit0 & (BYTE) 0x1Fu) << 6) | (USHORT) (codeunit1 & (BYTE) 0x3Fu));
         codepoint->byte2 = (BYTE) (value >> 8);
@@ -367,9 +366,7 @@ CATALYST_RESULT catte_utf8_decode(CATALYST_UTF8 utf8, CATALYST_CODEPOINT* codepo
             return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x08, 0x0D, 0);
         }
 #if CATALYST_SUPPORTS_32BIT
-        codepoint->value = ((UINT) (codeunit0 & (BYTE) 0x0Fu) << 12) |
-                           ((UINT) (codeunit1 & (BYTE) 0x3Fu) << 6) |
-                           (UINT) (codeunit2 & (BYTE) 0x3Fu);
+        codepoint->value = ((UINT) (codeunit0 & (BYTE) 0x0Fu) << 12) | ((UINT) (codeunit1 & (BYTE) 0x3Fu) << 6) | (UINT) (codeunit2 & (BYTE) 0x3Fu);
 #elif CATALYST_SUPPORTS_16BIT
         USHORT value = (USHORT) (((USHORT) (codeunit0 & (BYTE) 0x0Fu) << 12) | ((USHORT) (codeunit1 & (BYTE) 0x3Fu) << 6) | (USHORT) (codeunit2 & (BYTE) 0x3Fu));
         codepoint->byte2 = (BYTE) (value >> 8);
@@ -415,10 +412,7 @@ CATALYST_RESULT catte_utf8_decode(CATALYST_UTF8 utf8, CATALYST_CODEPOINT* codepo
             return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x08, 0x14, 0);
         }
 #if CATALYST_SUPPORTS_32BIT
-        codepoint->value = ((UINT) (codeunit0 & (BYTE) 0x07u) << 18) |
-                           ((UINT) (codeunit1 & (BYTE) 0x3Fu) << 12) |
-                           ((UINT) (codeunit2 & (BYTE) 0x3Fu) << 6) |
-                           (UINT) (codeunit3 & (BYTE) 0x3Fu);
+        codepoint->value = ((UINT) (codeunit0 & (BYTE) 0x07u) << 18) | ((UINT) (codeunit1 & (BYTE) 0x3Fu) << 12) | ((UINT) (codeunit2 & (BYTE) 0x3Fu) << 6) | (UINT) (codeunit3 & (BYTE) 0x3Fu);
 #elif CATALYST_SUPPORTS_16BIT
         USHORT value = (USHORT) (((USHORT) (codeunit1 & (BYTE) 0x0Fu) << 12) | ((USHORT) (codeunit2 & (BYTE) 0x3Fu) << 6) | (USHORT) (codeunit3 & (BYTE) 0x3Fu));
         codepoint->byte1 = (BYTE) (((codeunit0 & (BYTE) 0x07u) << 2) | ((codeunit1 & (BYTE) 0x30u) >> 4));
@@ -476,23 +470,23 @@ static BYTE encode_utf16le_scalar(const CATALYST_CODEPOINT codepoint, CATALYST_U
 #if CATALYST_SUPPORTS_32BIT
     UINT value = codepoint.value;
     if (value < (UINT) 0x10000u) {
-#if CATALYST_SUPPORTS_16BIT
+    #if CATALYST_SUPPORTS_16BIT
         utf16lew[0].value = (USHORT) value;
-#else
+    #else
         utf16lew[0] = UTF16LE_CODE_UNIT((BYTE) (value >> 8), (BYTE) value);
-#endif
+    #endif
         return 1;
     }
     value -= (UINT) 0x10000u;
     UINT high = (UINT) 0xD800u | (value >> 10);
     UINT low = (UINT) 0xDC00u | (value & (UINT) 0x03FFu);
-#if CATALYST_SUPPORTS_16BIT
+    #if CATALYST_SUPPORTS_16BIT
     utf16lew[0].value = (USHORT) high;
     utf16lew[1].value = (USHORT) low;
-#else
+    #else
     utf16lew[0] = UTF16LE_CODE_UNIT((BYTE) (high >> 8), (BYTE) high);
     utf16lew[1] = UTF16LE_CODE_UNIT((BYTE) (low >> 8), (BYTE) low);
-#endif
+    #endif
     return 2;
 #elif CATALYST_SUPPORTS_16BIT
     USHORT value = (USHORT) (((USHORT) codepoint.byte2 << 8) | (USHORT) codepoint.byte3);
@@ -597,11 +591,11 @@ CATALYST_RESULT catte_utf16le_decode(CATALYST_UTF16LE utf16le, CATALYST_CODEPOIN
     // Not a surrogate pair, single code unit
 #if CATALYST_SUPPORTS_16BIT
     if (type != (USHORT) 0x36u) {
-#if CATALYST_SUPPORTS_32BIT
+    #if CATALYST_SUPPORTS_32BIT
         codepoint->value = (UINT) first;
-#else
+    #else
         *codepoint = CODEPOINT(0, 0, (BYTE) (first >> 8), (BYTE) first);
-#endif
+    #endif
 #else
     if (codeunit0 < (BYTE) 0xD8u || codeunit0 > (BYTE) 0xDBu) {
         *codepoint = CODEPOINT(0, 0, codeunit0, codeunit1);
@@ -624,13 +618,13 @@ CATALYST_RESULT catte_utf16le_decode(CATALYST_UTF16LE utf16le, CATALYST_CODEPOIN
 
     // Extract the 20-bit codepoint from the surrogate pair
 #if CATALYST_SUPPORTS_32BIT
-#if CATALYST_SUPPORTS_16BIT
+    #if CATALYST_SUPPORTS_16BIT
     UINT high = (UINT) first & (UINT) 0x03FFu;
     UINT low = (UINT) second & (UINT) 0x03FFu;
-#else
+    #else
     UINT high = ((UINT) (codeunit0 & (BYTE) 0x03u) << 8) | (UINT) codeunit1;
     UINT low = ((UINT) (codeunit2 & (BYTE) 0x03u) << 8) | (UINT) codeunit3;
-#endif
+    #endif
     codepoint->value = (UINT) 0x10000u + ((high << 10) | low);
 #elif CATALYST_SUPPORTS_16BIT
     USHORT high = (USHORT) (first & (USHORT) 0x03FFu);
@@ -863,11 +857,11 @@ CATALYST_RESULT catte_cp1252_to_utf16le(CATALYST_CP1252 cp1252, CATALYST_UTF16LE
             }
 
 #if CATALYST_SUPPORTS_32BIT
-#if CATALYST_SUPPORTS_16BIT
+    #if CATALYST_SUPPORTS_16BIT
             utf16lew[index].value = (USHORT) codepoint.value;
-#else
+    #else
             utf16lew[index] = UTF16LE_CODE_UNIT((BYTE) (codepoint.value >> 8), (BYTE) codepoint.value);
-#endif
+    #endif
 #else
             utf16lew[index] = UTF16LE_CODE_UNIT(codepoint.byte2, codepoint.byte3);
 #endif

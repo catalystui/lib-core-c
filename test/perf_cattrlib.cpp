@@ -45,71 +45,71 @@ static void expect(Status actual, Status expected) {
 // Only zero and infinite timeouts are needed by these workloads.
 // One submitting caller and one associated execution thread.
 // ------------------------------------------------------------
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
 typedef DWORD NativePid;
 typedef DWORD NativeId;
 struct NativeMonitor {
     SRWLOCK lock;
     CONDITION_VARIABLE changed;
 };
-#else
+    #else
 typedef pid_t NativePid;
 typedef pthread_t NativeId;
 struct NativeMonitor {
     pthread_mutex_t lock;
     pthread_cond_t changed;
 };
-#endif
+    #endif
 
 static void monitor_init(NativeMonitor* m) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     InitializeSRWLock(&m->lock);
     InitializeConditionVariable(&m->changed);
-#else
+    #else
     require(pthread_mutex_init(&m->lock, 0) == 0, "native mutex init");
     require(pthread_cond_init(&m->changed, 0) == 0, "native condition init");
-#endif
+    #endif
 }
 
 static void monitor_free(NativeMonitor* m) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     (void) m;
-#else
+    #else
     require(pthread_cond_destroy(&m->changed) == 0, "native condition free");
     require(pthread_mutex_destroy(&m->lock) == 0, "native mutex free");
-#endif
+    #endif
 }
 
 static void monitor_lock(NativeMonitor* m) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     AcquireSRWLockExclusive(&m->lock);
-#else
+    #else
     require(pthread_mutex_lock(&m->lock) == 0, "native lock");
-#endif
+    #endif
 }
 
 static void monitor_unlock(NativeMonitor* m) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     ReleaseSRWLockExclusive(&m->lock);
-#else
+    #else
     require(pthread_mutex_unlock(&m->lock) == 0, "native unlock");
-#endif
+    #endif
 }
 
 static void monitor_notify(NativeMonitor* m) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     WakeAllConditionVariable(&m->changed);
-#else
+    #else
     require(pthread_cond_broadcast(&m->changed) == 0, "native notify");
-#endif
+    #endif
 }
 
 static void monitor_wait(NativeMonitor* m) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     require(SleepConditionVariableSRW(&m->changed, &m->lock, INFINITE, 0) != 0, "native wait");
-#else
+    #else
     require(pthread_cond_wait(&m->changed, &m->lock) == 0, "native wait");
-#endif
+    #endif
 }
 
 struct NativeProcess {
@@ -118,14 +118,14 @@ struct NativeProcess {
 
 struct NativeThread {
     NativeId id;
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     HANDLE handle;
-#endif
-#if TARGET_PLATFORM_WIN32
+    #endif
+    #if TARGET_PLATFORM_WIN32
     SRWLOCK gate;
-#else
+    #else
     pthread_mutex_t gate;
-#endif
+    #endif
     Entry entry;
     POINTERW arguments;
     Flag started;
@@ -133,19 +133,19 @@ struct NativeThread {
 };
 
 static NativeId native_current_id() {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     return GetCurrentThreadId();
-#else
+    #else
     return pthread_self();
-#endif
+    #endif
 }
 
 static Flag native_id_equals(NativeId first, NativeId second) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     return first == second ? TRUE : FALSE;
-#else
+    #else
     return pthread_equal(first, second) ? TRUE : FALSE;
-#endif
+    #endif
 }
 
 static Flag native_is_current(const NativeThread* thread) {
@@ -153,19 +153,19 @@ static Flag native_is_current(const NativeThread* thread) {
     return native_id_equals(thread->id, native_current_id());
 }
 
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
 static DWORD WINAPI native_entry(LPVOID arguments) {
-#else
+    #else
 static void* native_entry(void* arguments) {
-#endif
+    #endif
     NativeThread* thread = (NativeThread*) arguments;
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     AcquireSRWLockExclusive(&thread->gate);
     ReleaseSRWLockExclusive(&thread->gate);
-#else
+    #else
     require(pthread_mutex_lock(&thread->gate) == 0, "native gate lock");
     require(pthread_mutex_unlock(&thread->gate) == 0, "native gate unlock");
-#endif
+    #endif
     thread->entry(thread->arguments);
     return 0;
 }
@@ -276,11 +276,11 @@ struct Native {
     }
 
     static Status process_current(Process* p) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
         p->id = GetCurrentProcessId();
-#else
+    #else
         p->id = getpid();
-#endif
+    #endif
         return STATUS_CODE_SUCCESS;
     }
     static Flag process_equals(const Process* a, const Process* b) {
@@ -311,35 +311,35 @@ struct Native {
     }
     static Status thread_start(Thread* t) {
         t->started = TRUE;
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
         InitializeSRWLock(&t->gate);
         AcquireSRWLockExclusive(&t->gate);
         t->handle = CreateThread(0, 0, native_entry, t, 0, &t->id);
         require(t->handle != 0, "native CreateThread");
         ReleaseSRWLockExclusive(&t->gate);
-#else
+    #else
         require(pthread_mutex_init(&t->gate, 0) == 0, "native gate init");
         require(pthread_mutex_lock(&t->gate) == 0, "native gate lock");
         require(pthread_create(&t->id, 0, native_entry, t) == 0, "native pthread_create");
         require(pthread_mutex_unlock(&t->gate) == 0, "native gate unlock");
-#endif
+    #endif
         return STATUS_CODE_SUCCESS;
     }
     static Status thread_wait(Thread* t) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
         require(WaitForSingleObject(t->handle, INFINITE) == WAIT_OBJECT_0, "native join");
-#else
+    #else
         require(pthread_join(t->id, 0) == 0, "native join");
-#endif
+    #endif
         return STATUS_CODE_SUCCESS;
     }
     static Status thread_free(Thread* t) {
         if (t->started) {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
             require(CloseHandle(t->handle) != 0, "native close handle");
-#else
+    #else
             require(pthread_mutex_destroy(&t->gate) == 0, "native gate free");
-#endif
+    #endif
         }
         t->started = FALSE;
         t->captured = FALSE;
@@ -552,16 +552,16 @@ struct Catalyst {
 // are measurement-only, not part of either implementation.
 // ------------------------------------------------------------
 static double now_seconds() {
-#if TARGET_PLATFORM_WIN32
+    #if TARGET_PLATFORM_WIN32
     LARGE_INTEGER frequency, now;
     require(QueryPerformanceFrequency(&frequency) != 0 && frequency.QuadPart > 0, "performance frequency");
     require(QueryPerformanceCounter(&now) != 0, "performance counter");
     return (double) now.QuadPart / (double) frequency.QuadPart;
-#else
+    #else
     timespec now;
     require(clock_gettime(CLOCK_MONOTONIC, &now) == 0, "monotonic clock");
     return (double) now.tv_sec + (double) now.tv_nsec / 1000000000.0;
-#endif
+    #endif
 }
 
 // Exact callback counts, represented as bytes so the callback requires no
@@ -969,8 +969,16 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
 }
 
 static double median(double a, double b, double c) {
-    if (a > b) { double t = a; a = b; b = t; }
-    if (b > c) { double t = b; b = c; c = t; }
+    if (a > b) {
+        double t = a;
+        a = b;
+        b = t;
+    }
+    if (b > c) {
+        double t = b;
+        b = c;
+        c = t;
+    }
     return a > b ? a : b;
 }
 

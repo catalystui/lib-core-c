@@ -14,13 +14,13 @@ using namespace catalyst;
  * class is retained separately. Full slabs remain reachable from their slots.
  * Virgin slots are carved lazily.
  */
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #if TARGET_SIZEOF_ADDRESS >= 4
 static const NUINT catmm_slab_max = (NUINT) 524288;
 static const NUINT catmm_payload_max = (NUINT) 65536;
-#else
+    #else
 static const NUINT catmm_slab_max = (NUINT) 32768;
 static const NUINT catmm_payload_max = (NUINT) 16384;
-#endif
+    #endif
 static const BYTE catmm_class_count = (BYTE) 16;
 
 /* Store metadata as bytes in native storage, just like allocation headers.
@@ -143,16 +143,16 @@ static void catmm_heap_unlink(CATMMLIB_HEAP_CLASS* pool, BYTE* previous, BYTE* n
  * there is no public operation or caller to receive a teardown failure.
  * Normal release failures are reported synchronously by heap release.
  */
-#if defined(_MSC_VER)
+    #if defined(_MSC_VER)
 namespace {
 struct CATMMLIB_HEAP_LIFETIME {
     ~CATMMLIB_HEAP_LIFETIME();
 };
 static CATMMLIB_HEAP_LIFETIME catmm_heap_lifetime;
 CATMMLIB_HEAP_LIFETIME::~CATMMLIB_HEAP_LIFETIME() {
-#else
+    #else
 static void __attribute__((destructor)) catmm_heap_dispose() {
-#endif
+    #endif
     /* Library teardown requires quiescent callers; never wait on a thread
      * that the operating system may already have terminated. */
     for (BYTE index = 0; index < catmm_class_count; ++index) {
@@ -166,9 +166,9 @@ static void __attribute__((destructor)) catmm_heap_dispose() {
         }
     }
 }
-#if defined(_MSC_VER)
+    #if defined(_MSC_VER)
 } /* anonymous namespace */
-#endif
+    #endif
 #endif /* CATMMLIB_MANAGED_HEAP */
 
 /* overwrite bytes at the beginning of the payload will be filled by the
@@ -198,12 +198,12 @@ static RESULT catmm_heap_extent_alloc(CATMMLIB_POINTERW* memory, NUINT size, NUI
             NUINT stride = (NUINT) (slotCapacity + (NUINT) sizeof(CATMMLIB_HEAP_SLOT));
             NUINT slots = (NUINT) ((catmm_slab_max - catmm_slab_prefix) / stride);
             NUINT limit = (NUINT) 64;
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #if TARGET_SIZEOF_ADDRESS >= 4
             /* Small payloads dominate composite creation. Retain one larger
              * slab rather than repeatedly map/unmap many small slabs.
              * Keep both the existing extent bound and the narrow-target policy. */
             if (capacity <= (NUINT) 32) limit = (NUINT) 1024;
-#endif
+    #endif
             if (slots > limit) slots = limit;
             NUINT extent = (NUINT) (catmm_slab_prefix + stride * slots);
             if (extent < (NUINT) 4096) extent = (NUINT) 4096;
@@ -642,7 +642,7 @@ void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST
         catmm_copy_short(output, input, size);
         return;
     }
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #if TARGET_SIZEOF_ADDRESS >= 4
     /* Fixed medium extents can load both halves before storing either.
      * This preserves overlap in both directions without address arithmetic. */
     if (size == (NUINT) 64) {
@@ -653,7 +653,7 @@ void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST
         catmm_copy_ends<(NUINT) 64>(output, input, size);
         return;
     }
-#endif
+    #endif
 #endif
     /* Supported targets use flat byte addresses. Subtract only in ascending
      * order; computing the end address could overflow the representation. */
@@ -710,14 +710,14 @@ CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2,
     const BYTE* second = (const BYTE*) memory2;
     if (memory1 == memory2) return (SBYTE) 0;
 #if CATMMLIB_BLOCK_COPY
-#if CATALYST_SUPPORTS_64BIT
+    #if CATALYST_SUPPORTS_64BIT
     typedef ULONG CATMMLIB_COMPARE_WORD;
-#elif CATALYST_SUPPORTS_32BIT
+    #elif CATALYST_SUPPORTS_32BIT
     typedef UINT CATMMLIB_COMPARE_WORD;
-#elif CATALYST_SUPPORTS_16BIT
+    #elif CATALYST_SUPPORTS_16BIT
     typedef USHORT CATMMLIB_COMPARE_WORD;
-#endif
-#if CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT || CATALYST_SUPPORTS_16BIT
+    #endif
+    #if CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT || CATALYST_SUPPORTS_16BIT
     const BYTE width = (BYTE) sizeof(CATMMLIB_COMPARE_WORD);
     const BYTE block = (BYTE) (width * (BYTE) 4);
     while (size >= (NUINT) block) {
@@ -736,22 +736,22 @@ CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2,
         __builtin_memcpy(&secondChunk, second, sizeof(secondChunk));
         // Equality is independent of byte order; resolve mismatches in byte order.
         if (firstChunk != secondChunk) {
-#if CATALYST_SUPPORTS_64BIT && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && defined(__ORDER_BIG_ENDIAN__)
-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        #if CATALYST_SUPPORTS_64BIT && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && defined(__ORDER_BIG_ENDIAN__)
+            #if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
             firstChunk = (CATMMLIB_COMPARE_WORD) __builtin_bswap64(firstChunk);
             secondChunk = (CATMMLIB_COMPARE_WORD) __builtin_bswap64(secondChunk);
             return firstChunk < secondChunk ? (SBYTE) -1 : (SBYTE) 1;
-#elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            #elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
             return firstChunk < secondChunk ? (SBYTE) -1 : (SBYTE) 1;
-#endif
-#endif
+            #endif
+        #endif
             break;
         }
         first += width;
         second += width;
         size = (NUINT) (size - (NUINT) width);
     }
-#endif
+    #endif
 #endif
     while (size != 0) {
         if (*first != *second) {

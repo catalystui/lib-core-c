@@ -3,9 +3,9 @@
 #include "catmmlib.internal.hpp"
 #include <sys/mman.h>
 
-#ifndef MAP_ANONYMOUS
+    #ifndef MAP_ANONYMOUS
 #error "CATMMLIB requires native anonymous mappings on Linux."
-#endif
+    #endif
 
 #include <sched.h>
 
@@ -14,7 +14,7 @@ using namespace catalyst;
 typedef char CATMMLIB_prefix_fits[(sizeof(CATMMLIB_NATIVE_PREFIX) <= CATALYST_NUINT_MAX) ? 1 : -1];
 typedef char CATMMLIB_native_extent_fits[(sizeof(size_t) >= sizeof(CATALYST_NUINT)) ? 1 : -1];
 
-#if CATMMLIB_MANAGED_HEAP
+    #if CATMMLIB_MANAGED_HEAP
 void catmm_platform_lock(CATALYST_BYTE* lock) {
     while (__atomic_exchange_n(lock, (BYTE) 1, __ATOMIC_ACQUIRE) != 0) {
         while (__atomic_load_n(lock, __ATOMIC_RELAXED) != 0) {
@@ -26,7 +26,7 @@ void catmm_platform_lock(CATALYST_BYTE* lock) {
 void catmm_platform_unlock(CATALYST_BYTE* lock) {
     __atomic_store_n(lock, (BYTE) 0, __ATOMIC_RELEASE);
 }
-#endif
+    #endif
 
 CATALYST_RESULT catmm_platform_alloc(CATMMLIB_POINTERW* memory, CATALYST_NUINT size) {
     *memory = 0;

@@ -109,8 +109,7 @@ static size_t unicode_scalar_bytes(int encoding, const unsigned char* input) {
     return 0;
 }
 
-static unsigned char standard_encode(int encoding, NativeScalar value,
-                                     unsigned char* output, size_t* count) {
+static unsigned char standard_encode(int encoding, NativeScalar value, unsigned char* output, size_t* count) {
     char32_t scalar = (char32_t) value;
     std::mbstate_t state = std::mbstate_t();
     const char32_t* consumed = 0;
@@ -126,8 +125,7 @@ static unsigned char standard_encode(int encoding, NativeScalar value,
     return OK;
 }
 
-static unsigned char standard_decode(int encoding, const unsigned char* input,
-                                     NativeScalar* scalar, size_t* count) {
+static unsigned char standard_decode(int encoding, const unsigned char* input, NativeScalar* scalar, size_t* count) {
     size_t bytes = unicode_scalar_bytes(encoding, input);
     *scalar = 0;
     *count = 0;
@@ -155,8 +153,7 @@ static size_t unicode_bytes(int encoding, const unsigned char* input) {
     return (size_t) (end - input);
 }
 
-static unsigned char standard_read_string(int encoding, const unsigned char* input,
-                                          char32_t* scalars, size_t* count) {
+static unsigned char standard_read_string(int encoding, const unsigned char* input, char32_t* scalars, size_t* count) {
     const char* begin = (const char*) input;
     const char* end = begin + unicode_bytes(encoding, input);
     const char* consumed = begin;
@@ -392,7 +389,10 @@ static unsigned char convert(int from, int to, const unsigned char* input, unsig
             while (*input != 0) {
                 if (count == PERF_SCALARS) return NATIVE_OVERFLOW;
                 step = decode(from, input, &value, &consumed);
-                if (from == PERF_ASCII && value >= 0x80) { value = 0x3F; step = PARTIAL; }
+                if (from == PERF_ASCII && value >= 0x80) {
+                    value = 0x3F;
+                    step = PARTIAL;
+                }
                 if (step == PARTIAL) status = PARTIAL;
                 else if (step != OK) return step;
                 scalars[count++] = (char32_t) value;
@@ -631,8 +631,7 @@ struct Input {
     UTF16LE_CODE_UNIT units[PERF_UTF16_UNITS];
 };
 
-static void prepare(const Benchmark& benchmark, const Workload& work, BYTE pairs,
-                    Input& input, NativeData& native, CatalystData& comparison) {
+static void prepare(const Benchmark& benchmark, const Workload& work, BYTE pairs, Input& input, NativeData& native, CatalystData& comparison) {
     NUINT position = 0;
     // Strings alternate the representative scalar with ASCII 'x'.
     for (BYTE i = 0; i < pairs; ++i) {
@@ -740,8 +739,16 @@ static BOOL measure(void (*function)(Data*), Data& data, unsigned long calls, un
 
 static unsigned long median(unsigned long* values) {
     unsigned long a = values[0], b = values[1], c = values[2];
-    if (a > b) { unsigned long t = a; a = b; b = t; }
-    if (b > c) { unsigned long t = b; b = c; c = t; }
+    if (a > b) {
+        unsigned long t = a;
+        a = b;
+        b = t;
+    }
+    if (b > c) {
+        unsigned long t = b;
+        b = c;
+        c = t;
+    }
     return a > b ? a : b;
 }
 
@@ -949,11 +956,11 @@ int main() {
     std::printf("Standard library / reference is the baseline. Lower time is better.\n");
     std::printf("Difference: +10%% means Catalyst takes 10%% longer; -10%% means 10%% less time.\n");
     std::printf("Time per call: median of 3 paired samples; %lu clock ticks/second.\n", (unsigned long) CLOCKS_PER_SEC);
-#if PERF_STANDARD_UNICODE
+    #if PERF_STANDARD_UNICODE
     std::printf("UTF-8/UTF-16LE baseline: standard C++ codecvt facets; ASCII/CP1252: C library and byte mapping.\n");
-#else
+    #else
     std::printf("UTF-8/UTF-16LE baseline: C-style reference (Unicode facets unavailable); ASCII/CP1252: C library and byte mapping.\n");
-#endif
+    #endif
     std::printf("Encode/decode: one character. Length/conversion: 8 repetitions of the named input and x (16 characters).\n");
     std::printf("Both paths validate output and consume status; baseline has no diagnostic metadata.\n");
     std::printf("Comparable = within 5%%; Review = at least 20%% slower. Decimal places are estimates.\n");

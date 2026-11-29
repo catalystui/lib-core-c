@@ -157,7 +157,7 @@ typedef struct CATALYST_UTF16LE_CODE_UNIT {
 
 #ifdef __cplusplus
     /* Keep C and C++ buffer elements identical. */
-#if CATALYST_SUPPORTS_16BIT
+    #if CATALYST_SUPPORTS_16BIT
     CATALYST_UTF16LE_CODE_UNIT() : value(0) {}
     CATALYST_UTF16LE_CODE_UNIT(CATALYST_BYTE msb, CATALYST_BYTE lsb)
         : value((CATALYST_USHORT) (((CATALYST_USHORT) msb << 8) | (CATALYST_USHORT) lsb)) {}
@@ -169,10 +169,10 @@ typedef struct CATALYST_UTF16LE_CODE_UNIT {
     operator CATALYST_USHORT() const {
         return value;
     }
-#else
+    #else
     CATALYST_UTF16LE_CODE_UNIT() : lsb(0), msb(0) {}
     CATALYST_UTF16LE_CODE_UNIT(CATALYST_BYTE msb, CATALYST_BYTE lsb) : lsb(lsb), msb(msb) {}
-#endif
+    #endif
 #endif
 } CATALYST_UTF16LE_CODE_UNIT;
 

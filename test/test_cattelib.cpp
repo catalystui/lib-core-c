@@ -1851,23 +1851,23 @@ int main() {
             } while (++middle != 0);
         } while (++high <= 0x10);
         // Independent reference: Python's UTF-8 and UTF-16LE encoders over every Unicode scalar.
-#if TARGET_SIZEOF_VOID_P == 8
+    #if TARGET_SIZEOF_VOID_P == 8
         const NUINT expected_fingerprint = ((NUINT) 0xD880C8CDUL << 32) | (NUINT) 0xC0173000UL;
-#else
+    #else
         const NUINT expected_fingerprint = (NUINT) 0xC0173000UL;
-#endif
+    #endif
         if (checked != (NUINT) 1112064UL || fingerprint != expected_fingerprint) {
             std::printf("FAIL: exhaustive Unicode scalar count or encoding fingerprint\n");
             return 1;
         }
-#if TARGET_SIZEOF_VOID_P == 8
+    #if TARGET_SIZEOF_VOID_P == 8
         std::printf("PASS: exhaustive Unicode scalars=%lu fingerprint=%08lX%08lX\n",
             (unsigned long) checked, (unsigned long) (fingerprint >> 32),
             (unsigned long) (fingerprint & (NUINT) 0xFFFFFFFFUL));
-#else
+    #else
         std::printf("PASS: exhaustive Unicode scalars=%lu fingerprint=%08lX\n",
             (unsigned long) checked, (unsigned long) fingerprint);
-#endif
+    #endif
     }
 #endif
 

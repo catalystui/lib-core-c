@@ -320,8 +320,7 @@ static BOOL subscribe_dispatch_counts(int* failed, DISPATCHER* dispatcher, DISPA
     return success;
 }
 
-static BOOL dispatch_counts_match(const DISPATCH_EVENT_COUNT* counts, BYTE submitted, BYTE executing,
-        BYTE executed, BYTE cancelled, BYTE closed) {
+static BOOL dispatch_counts_match(const DISPATCH_EVENT_COUNT* counts, BYTE submitted, BYTE executing, BYTE executed, BYTE cancelled, BYTE closed) {
     const BYTE expected[] = { submitted, executing, executed, cancelled, closed };
     for (BYTE i = 0; i < (BYTE) 5; ++i) {
         if (!counts[i].valid || counts[i].calls != expected[i]) return FALSE;

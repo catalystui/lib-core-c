@@ -140,10 +140,10 @@ struct CATTRLIB_POSIX_MONITOR {
     CATTRLIB_DISPATCHER_STATE common;
     pthread_mutex_t mutex;
     pthread_cond_t condition;
-#if TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_LINUX
     pthread_condattr_t attributes;
     BOOL attributes_initialized;
-#endif
+    #endif
     BOOL mutex_initialized;
     BOOL condition_initialized;
 };
@@ -154,29 +154,29 @@ CATALYST_RESULT cattr_platform_monitor_create(POINTERW* state) {
     CATTRLIB_POSIX_MONITOR* monitor = (CATTRLIB_POSIX_MONITOR*) *state;
     monitor->mutex_initialized = FALSE;
     monitor->condition_initialized = FALSE;
-#if TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_LINUX
     monitor->attributes_initialized = FALSE;
-#endif
+    #endif
     int error = pthread_mutex_init(&monitor->mutex, 0);
     if (error != 0) return RESULT(cattr_posix_status(error), 0x07, 0x02, 0);
     monitor->mutex_initialized = TRUE;
-#if TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_LINUX
     error = pthread_condattr_init(&monitor->attributes);
     if (error != 0) return RESULT(cattr_posix_status(error), 0x07, 0x03, 0);
     monitor->attributes_initialized = TRUE;
     error = pthread_condattr_setclock(&monitor->attributes, CLOCK_MONOTONIC);
     if (error != 0) return RESULT(cattr_posix_status(error), 0x07, 0x04, 0);
     error = pthread_cond_init(&monitor->condition, &monitor->attributes);
-#else
+    #else
     error = pthread_cond_init(&monitor->condition, 0);
-#endif
+    #endif
     if (error != 0) return RESULT(cattr_posix_status(error), 0x07, 0x05, 0);
     monitor->condition_initialized = TRUE;
-#if TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_LINUX
     error = pthread_condattr_destroy(&monitor->attributes);
     if (error != 0) return RESULT(cattr_posix_status(error), 0x07, 0x06, 0);
     monitor->attributes_initialized = FALSE;
-#endif
+    #endif
     return RESULT(STATUS_CODE_SUCCESS, 0x07, 0x07, 0);
 }
 
@@ -242,7 +242,7 @@ CATALYST_RESULT cattr_platform_monitor_wait(POINTERW state, NUINT timeout, CATAL
                 return RESULT(cattr_posix_status(errno), 0x08, 0x04, 0);
             if (!cattr_posix_remaining(timeout, &start, &now, &relative))
                 return RESULT(STATUS_CODE_ERROR_TIMEOUT, 0x08, 0x05, 0);
-#if TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_LINUX
             timespec deadline;
             deadline.tv_nsec = now.tv_nsec + relative.tv_nsec;
             if (__builtin_add_overflow(now.tv_sec, relative.tv_sec, &deadline.tv_sec))
@@ -253,9 +253,9 @@ CATALYST_RESULT cattr_platform_monitor_wait(POINTERW state, NUINT timeout, CATAL
                     return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x08, 0x07, 0);
             }
             error = pthread_cond_timedwait(&monitor->condition, &monitor->mutex, &deadline);
-#else
+    #else
             error = pthread_cond_timedwait_relative_np(&monitor->condition, &monitor->mutex, &relative);
-#endif
+    #endif
         }
         /* The predicate can admit work. Do not invoke it after a genuine
          * native failure; timeout/spurious wakes still recheck readiness. */
@@ -272,13 +272,13 @@ CATALYST_RESULT cattr_platform_monitor_free(POINTERW* state) {
         if (error != 0) return RESULT(cattr_posix_status(error), 0x09, 0x01, 0);
         monitor->condition_initialized = FALSE;
     }
-#if TARGET_PLATFORM_LINUX
+    #if TARGET_PLATFORM_LINUX
     if (monitor->attributes_initialized) {
         int error = pthread_condattr_destroy(&monitor->attributes);
         if (error != 0) return RESULT(cattr_posix_status(error), 0x09, 0x02, 0);
         monitor->attributes_initialized = FALSE;
     }
-#endif
+    #endif
     if (monitor->mutex_initialized) {
         int error = pthread_mutex_destroy(&monitor->mutex);
         if (error != 0) return RESULT(cattr_posix_status(error), 0x09, 0x03, 0);

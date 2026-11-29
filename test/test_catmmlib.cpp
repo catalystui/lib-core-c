@@ -220,7 +220,11 @@ static int test_memory(BOOL managed) {
     // Copy: independent expected bytes and surrounding sentinels
     // ------------------------------------------------------------
     {
-        struct CopyTest { const char* name; NUINT size; BOOL identical; };
+        struct CopyTest {
+            const char* name;
+            NUINT size;
+            BOOL identical;
+        };
         CopyTest tests[] = {
             { "single byte", 1, FALSE }, { "normal", 31, FALSE },
             { "larger buffer", 128, FALSE }, { "zero length", 0, FALSE },
@@ -237,7 +241,10 @@ static int test_memory(BOOL managed) {
         for (NUINT test = 0; test < (NUINT) (sizeof(tests) / sizeof(tests[0])); ++test) {
             BYTE source[extent];
             BYTE destination[extent];
-            for (NUINT i = 0; i < extent; ++i) { source[i] = (BYTE) i; destination[i] = 0xCC; }
+            for (NUINT i = 0; i < extent; ++i) {
+                source[i] = (BYTE) i;
+                destination[i] = 0xCC;
+            }
             catmm_copy(tests[test].identical ? source + 1 : destination + 1, source + 1, tests[test].size);
             BOOL passed = TRUE;
             for (NUINT i = 0; i < extent; ++i) {
@@ -257,7 +264,12 @@ static int test_memory(BOOL managed) {
     // Move: overlap in both directions, disjoint, adjacent, and no-op
     // ------------------------------------------------------------
     {
-        struct MoveTest { const char* name; NUINT source; NUINT destination; NUINT size; };
+        struct MoveTest {
+            const char* name;
+            NUINT source;
+            NUINT destination;
+            NUINT size;
+        };
         MoveTest tests[] = {
             { "disjoint forward", 4, 80, 32 }, { "disjoint reverse", 80, 4, 32 },
             { "overlap toward higher addresses", 4, 9, 97 }, { "overlap toward lower addresses", 9, 4, 97 },
@@ -287,7 +299,10 @@ static int test_memory(BOOL managed) {
         for (NUINT test = 0; test < (NUINT) (sizeof(tests) / sizeof(tests[0])); ++test) {
             BYTE bytes[extent];
             BYTE expected[extent];
-            for (NUINT i = 0; i < extent; ++i) { bytes[i] = (BYTE) i; expected[i] = (BYTE) i; }
+            for (NUINT i = 0; i < extent; ++i) {
+                bytes[i] = (BYTE) i;
+                expected[i] = (BYTE) i;
+            }
             for (NUINT i = 0; i < tests[test].size; ++i) {
                 expected[tests[test].destination + i] = (BYTE) (tests[test].source + i);
             }
@@ -343,7 +358,10 @@ static int test_memory(BOOL managed) {
         for (NUINT test = 0; test < (NUINT) (sizeof(sizes) / sizeof(sizes[0])); ++test) {
             BYTE first[132];
             BYTE second[132];
-            for (NUINT i = 0; i < (NUINT) 132; ++i) { first[i] = 0x80; second[i] = 0x80; }
+            for (NUINT i = 0; i < (NUINT) 132; ++i) {
+                first[i] = 0x80;
+                second[i] = 0x80;
+            }
             if (sizes[test] == 0) first[1] = 0x7F;
             if (catmm_compare(first + 1, second + 2, sizes[test]) != 0 ||
                 catmm_compare(first + 1, first + 1, sizes[test]) != 0) {
@@ -354,7 +372,10 @@ static int test_memory(BOOL managed) {
             }
             if (sizes[test] == 0) continue;
             for (NUINT difference = 0; difference < sizes[test]; ++difference) {
-                for (NUINT i = 0; i < (NUINT) 132; ++i) { first[i] = 0x80; second[i] = 0x80; }
+                for (NUINT i = 0; i < (NUINT) 132; ++i) {
+                    first[i] = 0x80;
+                    second[i] = 0x80;
+                }
                 first[1 + difference] = 0x7F;
                 // A later, opposite mismatch must not override the first one.
                 if (difference + (NUINT) 1 < sizes[test]) {
@@ -376,7 +397,12 @@ static int test_memory(BOOL managed) {
     // Fill: full and partial extents with unchanged surrounding bytes
     // ------------------------------------------------------------
     {
-        struct FillTest { const char* name; NUINT offset; NUINT size; BYTE value; };
+        struct FillTest {
+            const char* name;
+            NUINT offset;
+            NUINT size;
+            BYTE value;
+        };
         FillTest tests[] = {
             { "zero fill", 0, 130, 0 }, { "nonzero fill", 0, 130, 0xA5 },
             { "partial buffer", 3, 61, 0x7F }, { "single byte", 2, 1, 0xFF }, { "zero length", 5, 0, 0x7F }

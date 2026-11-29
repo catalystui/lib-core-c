@@ -12,13 +12,20 @@ using namespace catalyst;
 
 // Independent C-style reference: fixed-width byte keys, contiguous records,
 // separately owned payloads, and native C allocation/copy/search operations.
-struct NativeMember { unsigned char* data; size_t size; };
+struct NativeMember {
+    unsigned char* data;
+    size_t size;
+};
 struct NativeObject {
     unsigned char* keys;
     NativeMember* members;
     size_t count, capacity;
 };
-struct NativeField { NativeObject* object; const unsigned char* key; NativeMember* member; };
+struct NativeField {
+    NativeObject* object;
+    const unsigned char* key;
+    NativeMember* member;
+};
 typedef BOOL (*NativeMethod)(NativeObject*, const void*, void*);
 struct NativeProperty {
     BOOL (*get)(NativeObject*, void*);
@@ -121,7 +128,10 @@ static BOOL native_free(NativeObject* o) {
 }
 static BOOL native_clone(NativeObject* out, const NativeObject* source) {
     native_init(out);
-    if (!native_expand(out, source->count)) { native_free(out); return FALSE; }
+    if (!native_expand(out, source->count)) {
+        native_free(out);
+        return FALSE;
+    }
     if (source->count != 0) ::memcpy(out->keys, source->keys, source->count);
     for (size_t i = 0; i < source->count; ++i) {
         if (!native_append_payload(out, source->members[i].data, source->members[i].size)) {
@@ -162,7 +172,10 @@ static BOOL native_validate_member(const NativeMember* m, const NativeMember* r)
 static BOOL native_validate(NativeInterface* r, NativeObject* o, BOOL* valid) {
     for (size_t i = 0; i < r->object.count; ++i) {
         NativeMember* m = i < o->count && o->keys[i] == r->object.keys[i] ? &o->members[i] : native_get(o, r->object.keys[i]);
-        if (!m || !r->validate(m, &r->object.members[i])) { *valid = FALSE; return TRUE; }
+        if (!m || !r->validate(m, &r->object.members[i])) {
+            *valid = FALSE;
+            return TRUE;
+        }
     }
     *valid = TRUE; return TRUE;
 }
@@ -231,7 +244,10 @@ struct NativeAPI {
     typedef NativeInterface Interface;
     static BOOL member_init(Member* m, NUINT size) { return native_member_init(m, size); }
     static BOOL member_resize(Member* m, NUINT size) { return native_member_resize(m, size); }
-    static BOOL member_free(Member* m) { native_member_free(m); return TRUE; }
+    static BOOL member_free(Member* m) {
+        native_member_free(m);
+        return TRUE;
+    }
     static void member_get(Member* m, BYTE* out) { ::memmove(out, m->data, m->size); }
     static void member_set(Member* m, const BYTE* in) { ::memmove(m->data, in, m->size); }
     static void init(Object* o) { native_init(o); }
@@ -348,8 +364,16 @@ static BOOL elapsed(std::clock_t start, unsigned long* ticks) {
 
 static unsigned long median(unsigned long* values) {
     unsigned long a = values[0], b = values[1], c = values[2];
-    if (a > b) { unsigned long t = a; a = b; b = t; }
-    if (b > c) { unsigned long t = b; b = c; c = t; }
+    if (a > b) {
+        unsigned long t = a;
+        a = b;
+        b = t;
+    }
+    if (b > c) {
+        unsigned long t = b;
+        b = c;
+        c = t;
+    }
     return a > b ? a : b;
 }
 
@@ -444,11 +468,11 @@ enum Kind {
 };
 
 enum {
-#if TARGET_SIZEOF_VOID_P >= 2
+    #if TARGET_SIZEOF_VOID_P >= 2
     PAYLOAD_LIMIT = 128
-#else
+    #else
     PAYLOAD_LIMIT = 32
-#endif
+    #endif
 };
 
 template<typename API>
@@ -803,14 +827,14 @@ static void report_failure(const char* label, Measurement result, Summary& summa
 }
 
 template<typename Native, typename Catalyst>
-static void benchmark_case(const char* label, Native& native, Catalyst& comparison,
-                           Measurement (*measureNative)(Native&, unsigned long, unsigned long*, BOOL),
-                           Measurement (*measureCatalyst)(Catalyst&, unsigned long, unsigned long*, BOOL),
-                           unsigned long maxCalls, Summary& summary) {
+static void benchmark_case(const char* label, Native& native, Catalyst& comparison, Measurement (*measureNative)(Native&, unsigned long, unsigned long*, BOOL), Measurement (*measureCatalyst)(Catalyst&, unsigned long, unsigned long*, BOOL), unsigned long maxCalls, Summary& summary) {
     unsigned long n = 0, c = 0;
     Measurement result = measureNative(native, 1, &n, TRUE);
     if (result == MEASURE_OK) result = measureCatalyst(comparison, 1, &c, TRUE);
-    if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+    if (result != MEASURE_OK) {
+        report_failure(label, result, summary);
+        return;
+    }
 
     const unsigned long frequency = (unsigned long) CLOCKS_PER_SEC;
     unsigned long target = frequency / 100; // 10 ms per path.
@@ -828,7 +852,10 @@ static void benchmark_case(const char* label, Native& native, Catalyst& comparis
         const std::clock_t attemptStart = std::clock();
         result = measureNative(native, calls, &n, FALSE);
         if (result == MEASURE_OK) result = measureCatalyst(comparison, calls, &c, FALSE);
-        if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+        if (result != MEASURE_OK) {
+            report_failure(label, result, summary);
+            return;
+        }
         unsigned long totalTicks = 0, attemptTicks = 0;
         if (!elapsed(calibrationStart, &totalTicks) || !elapsed(attemptStart, &attemptTicks)) {
             report_failure(label, MEASURE_CLOCK, summary);
@@ -862,11 +889,17 @@ static void benchmark_case(const char* label, Native& native, Catalyst& comparis
             result = measureNative(native, calls, &nativeSamples[sample], TRUE);
             if (result == MEASURE_OK) result = measureCatalyst(comparison, calls, &catalystSamples[sample], TRUE);
         }
-        if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+        if (result != MEASURE_OK) {
+            report_failure(label, result, summary);
+            return;
+        }
     }
     n = median(nativeSamples);
     c = median(catalystSamples);
-    if (n == 0 || c == 0) { report_failure(label, MEASURE_CLOCK, summary); return; }
+    if (n == 0 || c == 0) {
+        report_failure(label, MEASURE_CLOCK, summary);
+        return;
+    }
     std::printf("  %-28s", label);
     print_nanoseconds(n, calls);
     print_nanoseconds(c, calls);
@@ -908,8 +941,7 @@ static void wide_key(BYTE* key, NUINT width, BYTE id) {
     key[width - (NUINT) 1] = id;
 }
 
-static NativeMember* native_wide_get(const unsigned char* keys, NativeMember* members,
-                                     size_t n, size_t width, const BYTE* key) {
+static NativeMember* native_wide_get(const unsigned char* keys, NativeMember* members, size_t n, size_t width, const BYTE* key) {
     for (size_t index = 0; index < n; ++index) {
         const unsigned char* candidate = keys + index * width;
         if (candidate[0] == key[0] && ::memcmp(candidate + 1, key + 1, width - 1) == 0)
@@ -926,7 +958,10 @@ static Measurement measure_wide_native(WideLookup& t, unsigned long calls, unsig
     BOOL ok = keys && members ? TRUE : FALSE;
     for (; ok && live < n; ++live) {
         wide_key(keys + live * width, t.width, (BYTE) live);
-        if (!native_member_init(&members[live], 1)) { ok = FALSE; break; }
+        if (!native_member_init(&members[live], 1)) {
+            ok = FALSE;
+            break;
+        }
         members[live].data[0] = (BYTE) (live ^ 0x5A);
     }
     BYTE key[16];
@@ -986,13 +1021,13 @@ static Measurement measure_wide_catalyst(WideLookup& t, unsigned long calls, uns
 }
 
 static void benchmark_wide_keys(Summary& summary) {
-#if TARGET_SIZEOF_VOID_P >= 2
+    #if TARGET_SIZEOF_VOID_P >= 2
     const NUINT counts[] = { 16, 64 };
     const NUINT widths[] = { 2, 8, 16 };
-#else
+    #else
     const NUINT counts[] = { 2, 4 };
     const NUINT widths[] = { 2, 4 };
-#endif
+    #endif
     std::printf("\nObject: get with common-prefix binary keys\n");
     for (BYTE i = 0; i < (BYTE) (sizeof(counts) / sizeof(counts[0])); ++i) {
         for (BYTE w = 0; w < (BYTE) (sizeof(widths) / sizeof(widths[0])); ++w) {
@@ -1041,11 +1076,17 @@ static Measurement measure_class_create(Trial<API>& t, unsigned long calls, unsi
                     BYTE expected[PAYLOAD_LIMIT], actual[PAYLOAD_LIMIT];
                     for (NUINT j = 0; j < t.n; ++j) {
                         typename API::Member* member = API::get(&instances[i], (BYTE) j);
-                        if (!member || member->size != t.width) { ok = FALSE; break; }
+                        if (!member || member->size != t.width) {
+                            ok = FALSE;
+                            break;
+                        }
                         payload(expected, t.width, (BYTE) j);
                         API::member_get(member, actual);
                         for (NUINT k = 0; k < t.width; ++k)
-                            if (expected[k] != actual[k]) { ok = FALSE; break; }
+                            if (expected[k] != actual[k]) {
+                                ok = FALSE;
+                                break;
+                            }
                         if (!ok) break;
                     }
                 }
@@ -1061,22 +1102,22 @@ static Measurement measure_class_create(Trial<API>& t, unsigned long calls, unsi
 }
 
 static void benchmark_class_create(Summary& summary) {
-#if TARGET_SIZEOF_VOID_P >= 2
+    #if TARGET_SIZEOF_VOID_P >= 2
     const BYTE batch = 8;
-#else
+    #else
     const BYTE batch = 2;
-#endif
+    #endif
     const NUINT counts[] = {
         2,
-#if TARGET_SIZEOF_VOID_P >= 2
+    #if TARGET_SIZEOF_VOID_P >= 2
         16, 64
-#endif
+    #endif
     };
     const NUINT widths[] = {
         1,
-#if TARGET_SIZEOF_VOID_P >= 2
+    #if TARGET_SIZEOF_VOID_P >= 2
         8, 32
-#endif
+    #endif
     };
     std::printf("\nClass: create only (bounded batches; destruction untimed)\n");
     for (BYTE i = 0; i < (BYTE) (sizeof(counts) / sizeof(counts[0])); ++i) {
@@ -1097,7 +1138,7 @@ static void benchmark_class_create(Summary& summary) {
     }
 }
 
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #if TARGET_SIZEOF_ADDRESS >= 4
 template<BYTE BATCH>
 static void benchmark_class_batch(Summary& summary, NUINT n, NUINT width) {
     Trial<NativeAPI> native;
@@ -1125,7 +1166,7 @@ static void benchmark_class_pressure(Summary& summary) {
         benchmark_class_batch<32>(summary, 64, widths[i]);
     }
 }
-#endif
+    #endif
 
 // Compare a sequence of extensions with exact growth and with an explicit
 // reservation. Both paths include the reservation in the timed lifecycle.
@@ -1145,7 +1186,10 @@ static Measurement measure_repeated_extension(ExtensionTrial& t, unsigned long c
     while (ok && live < 4) {
         BYTE key = (BYTE) (t.n + (NUINT) live);
         BYTE data = (BYTE) (key ^ (BYTE) 0x5A);
-        if (!API::add(&incoming, key, &data, 1)) { ok = FALSE; break; }
+        if (!API::add(&incoming, key, &data, 1)) {
+            ok = FALSE;
+            break;
+        }
         // Failed class_init leaves a freeable destination.
         ok = API::class_init(&base[live], &incoming);
         ++live;
@@ -1164,7 +1208,10 @@ static Measurement measure_repeated_extension(ExtensionTrial& t, unsigned long c
             for (NUINT j = 0; j < total; ++j) {
                 typename API::Member* m = API::get(object, (BYTE) j);
                 BYTE expected = (BYTE) ((BYTE) j ^ (BYTE) 0x5A);
-                if (!observe_member<API>(m, 1, expected, expected)) { ok = FALSE; break; }
+                if (!observe_member<API>(m, 1, expected, expected)) {
+                    ok = FALSE;
+                    break;
+                }
             }
         }
         if (!API::class_free(&c)) ok = FALSE;
@@ -1180,9 +1227,9 @@ static Measurement measure_repeated_extension(ExtensionTrial& t, unsigned long c
 static void benchmark_repeated_extension(Summary& summary) {
     const NUINT counts[] = {
         2,
-#if TARGET_SIZEOF_VOID_P >= 2
+    #if TARGET_SIZEOF_VOID_P >= 2
         16, 64
-#endif
+    #endif
     };
     std::printf("\nClass: four sequential single-member extensions (complete lifecycle)\n");
     for (BYTE i = 0; i < (BYTE) (sizeof(counts) / sizeof(counts[0])); ++i) {
@@ -1215,15 +1262,15 @@ static void benchmark_all(Summary& summary) {
     };
     const NUINT counts[] = {
         2,
-#if TARGET_SIZEOF_VOID_P >= 2
+    #if TARGET_SIZEOF_VOID_P >= 2
         16, 64
-#endif
+    #endif
     };
     const NUINT widths[] = {
         1,
-#if TARGET_SIZEOF_VOID_P >= 2
+    #if TARGET_SIZEOF_VOID_P >= 2
         8, 32, 128
-#endif
+    #endif
     };
     for (BYTE k = 0; k < (BYTE) (sizeof(names) / sizeof(names[0])); ++k) {
         std::printf("\n%s\n", names[k]);
@@ -1288,9 +1335,9 @@ int main() {
     benchmark_all(summary);
     benchmark_wide_keys(summary);
     benchmark_class_create(summary);
-#if TARGET_SIZEOF_ADDRESS >= 4
+    #if TARGET_SIZEOF_ADDRESS >= 4
     benchmark_class_pressure(summary);
-#endif
+    #endif
     benchmark_repeated_extension(summary);
     std::printf("\nPerformance summary\n");
     std::printf("  Faster (>5%%):                  %3lu\n", summary.faster);

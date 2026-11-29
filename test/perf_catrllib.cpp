@@ -26,7 +26,11 @@ static void native_init(NativeCollection& c, size_t size, size_t valueSize) {
 }
 
 static BOOL native_buffer(unsigned char** p, size_t oldBytes, size_t bytes) {
-    if (bytes == 0) { ::free(*p); *p = 0; return TRUE; }
+    if (bytes == 0) {
+        ::free(*p);
+        *p = 0;
+        return TRUE;
+    }
     void* resized = ::realloc(*p, bytes);
     if (resized == 0) return FALSE;
     *p = (unsigned char*) resized;
@@ -144,10 +148,16 @@ struct CatalystSet {
     static NUINT count(const Data& c) { return c.cardinality; }
     static NUINT capacity(const Data& c) { return c.capacity; }
     static const BYTE* keys(const Data& c) { return (const BYTE*) c.data; }
-    static const BYTE* values(const Data& c) { (void) c; return 0; }
+    static const BYTE* values(const Data& c) {
+        (void) c;
+        return 0;
+    }
     static void clear(Data& c) { catalyst::set_clear(&c); }
     static BOOL contains(Data& c, const BYTE* k) { return catalyst::set_contains(&c, k); }
-    static BOOL add(Data& c, const BYTE* k, const BYTE* v) { (void) v; return catalyst::set_add(&c, k); }
+    static BOOL add(Data& c, const BYTE* k, const BYTE* v) {
+        (void) v;
+        return catalyst::set_add(&c, k);
+    }
     static BOOL remove(Data& c, const BYTE* k) { return catalyst::set_remove(&c, k); }
     static BOOL matches_item(Data& c, NUINT i, const BYTE* key, const BYTE* value, NUINT width) {
         if (::memcmp(keys(c) + i * width, key, width) != 0) return FALSE;
@@ -170,7 +180,10 @@ struct NativeMap {
     static BOOL contains(Data& c, const BYTE* k) { return native_find(c, k) != c.count ? TRUE : FALSE; }
     static BOOL add(Data& c, const BYTE* k, const BYTE* v) { return native_add(c, k, v); }
     static BOOL remove(Data& c, const BYTE* k) { return native_remove(c, k); }
-    static BYTE* get(Data& c, const BYTE* k) { size_t i = native_find(c, k); return i == c.count ? 0 : c.values + i * c.valueSize; }
+    static BYTE* get(Data& c, const BYTE* k) {
+        size_t i = native_find(c, k);
+        return i == c.count ? 0 : c.values + i * c.valueSize;
+    }
     static BOOL set(Data& c, const BYTE* k, const BYTE* v) { BYTE* p = get(c, k); if (p == 0) return FALSE; ::memcpy(p, v, c.valueSize); return TRUE; }
     static BOOL matches_item(Data& c, NUINT i, const BYTE* key, const BYTE* value, NUINT width) {
         if (::memcmp(keys(c) + i * width, key, width) != 0) return FALSE;
@@ -210,19 +223,19 @@ struct NativeHash : NativeCollection {
 };
 
 static size_t native_hash(const unsigned char* key, size_t width) {
-#if TARGET_SIZEOF_VOID_P == 8
+    #if TARGET_SIZEOF_VOID_P == 8
     size_t hash = ((size_t) 0xCBF29CE4UL << 32) | (size_t) 0x84222325UL;
     const size_t prime = ((size_t) 0x100UL << 32) | (size_t) 0x1B3UL;
-#elif TARGET_SIZEOF_VOID_P == 4
+    #elif TARGET_SIZEOF_VOID_P == 4
     size_t hash = (size_t) 0x811C9DC5UL;
     const size_t prime = (size_t) 0x01000193UL;
-#elif TARGET_SIZEOF_VOID_P == 2
+    #elif TARGET_SIZEOF_VOID_P == 2
     size_t hash = (size_t) 0x9DC5;
     const size_t prime = (size_t) 0x0193;
-#else
+    #else
     size_t hash = (size_t) 0xC5;
     const size_t prime = (size_t) 0x13;
-#endif
+    #endif
     for (size_t i = 0; i < width; ++i)
         hash = (size_t) ((hash ^ key[i]) * prime);
     return hash;
@@ -360,10 +373,16 @@ struct CatalystHashSet {
     static NUINT count(const Data& c) { return c.cardinality; }
     static NUINT capacity(const Data& c) { return c.capacity; }
     static const BYTE* keys(const Data& c) { return (const BYTE*) c.data; }
-    static const BYTE* values(const Data& c) { (void) c; return 0; }
+    static const BYTE* values(const Data& c) {
+        (void) c;
+        return 0;
+    }
     static void clear(Data& c) { catalyst::hashset_clear(&c); }
     static BOOL contains(Data& c, const BYTE* k) { return catalyst::hashset_contains(&c, k); }
-    static BOOL add(Data& c, const BYTE* k, const BYTE* v) { (void) v; return catalyst::hashset_add(&c, k); }
+    static BOOL add(Data& c, const BYTE* k, const BYTE* v) {
+        (void) v;
+        return catalyst::hashset_add(&c, k);
+    }
     static BOOL remove(Data& c, const BYTE* k) { return catalyst::hashset_remove(&c, k); }
     static BOOL matches_item(Data& c, NUINT i, const BYTE* key, const BYTE* value, NUINT width) {
         if (::memcmp(keys(c) + i * width, key, width) != 0 || !contains(c, key)) return FALSE;
@@ -408,11 +427,23 @@ struct NativeArray {
     static const BYTE* values(const Data& c) { return c.values; }
     static void clear(Data& c) { c.count = 0; }
     static BOOL contains(Data& c, const BYTE* k) { return native_find(c, k) != c.count ? TRUE : FALSE; }
-    static BOOL add(Data& c, const BYTE* k, const BYTE*) { native_insert(c, c.count, k); return TRUE; }
-    static BOOL remove(Data& c, NUINT i) { native_erase(c, i); return TRUE; }
-    static BOOL insert(Data& c, NUINT i, const BYTE* k) { native_insert(c, i, k); return TRUE; }
+    static BOOL add(Data& c, const BYTE* k, const BYTE*) {
+        native_insert(c, c.count, k);
+        return TRUE;
+    }
+    static BOOL remove(Data& c, NUINT i) {
+        native_erase(c, i);
+        return TRUE;
+    }
+    static BOOL insert(Data& c, NUINT i, const BYTE* k) {
+        native_insert(c, i, k);
+        return TRUE;
+    }
     static BYTE* get(Data& c, NUINT i) { return c.keys + (size_t) i * c.size; }
-    static BOOL set(Data& c, NUINT i, const BYTE* k) { ::memcpy(get(c, i), k, c.size); return TRUE; }
+    static BOOL set(Data& c, NUINT i, const BYTE* k) {
+        ::memcpy(get(c, i), k, c.size);
+        return TRUE;
+    }
     static BOOL matches_item(Data& c, NUINT i, const BYTE* key, const BYTE* value, NUINT width) {
         (void) value;
         return ::memcmp(keys(c) + i * width, key, width) == 0 ? TRUE : FALSE;
@@ -429,14 +460,29 @@ struct CatalystArray {
     static NUINT count(const Data& c) { return c.length; }
     static NUINT capacity(const Data& c) { return c.capacity; }
     static const BYTE* keys(const Data& c) { return (const BYTE*) c.data; }
-    static const BYTE* values(const Data& c) { (void) c; return 0; }
+    static const BYTE* values(const Data& c) {
+        (void) c;
+        return 0;
+    }
     static void clear(Data& c) { catalyst::array_clear(&c); }
     static BOOL contains(Data& c, const BYTE* k) { return catalyst::array_contains(&c, k); }
-    static BOOL add(Data& c, const BYTE* k, const BYTE*) { catalyst::array_add(&c, k); return TRUE; }
-    static BOOL remove(Data& c, NUINT i) { catalyst::array_remove(&c, i); return TRUE; }
-    static BOOL insert(Data& c, NUINT i, const BYTE* k) { catalyst::array_insert(&c, i, k); return TRUE; }
+    static BOOL add(Data& c, const BYTE* k, const BYTE*) {
+        catalyst::array_add(&c, k);
+        return TRUE;
+    }
+    static BOOL remove(Data& c, NUINT i) {
+        catalyst::array_remove(&c, i);
+        return TRUE;
+    }
+    static BOOL insert(Data& c, NUINT i, const BYTE* k) {
+        catalyst::array_insert(&c, i, k);
+        return TRUE;
+    }
     static BYTE* get(Data& c, NUINT i) { return (BYTE*) catalyst::array_get(&c, i); }
-    static BOOL set(Data& c, NUINT i, const BYTE* k) { catalyst::array_set(&c, i, k); return TRUE; }
+    static BOOL set(Data& c, NUINT i, const BYTE* k) {
+        catalyst::array_set(&c, i, k);
+        return TRUE;
+    }
     static BOOL matches_item(Data& c, NUINT i, const BYTE* key, const BYTE* value, NUINT width) {
         if (::memcmp(keys(c) + i * width, key, width) != 0) return FALSE;
         (void) value; return TRUE;
@@ -474,10 +520,10 @@ static void element(BYTE* bytes, NUINT size, BYTE key) {
 
 static void collection_key(BYTE* bytes, NUINT width, NUINT index) {
     element(bytes, width, (BYTE) index);
-#if TARGET_SIZEOF_ADDRESS >= 2
+    #if TARGET_SIZEOF_ADDRESS >= 2
     if (width > (NUINT) 1)
         bytes[0] = (BYTE) (bytes[0] ^ (BYTE) (index / (NUINT) 256));
-#endif
+    #endif
 }
 
 template<typename API>
@@ -625,8 +671,16 @@ static BOOL elapsed(std::clock_t start, unsigned long* ticks) {
 
 static unsigned long median(unsigned long* values) {
     unsigned long a = values[0], b = values[1], c = values[2];
-    if (a > b) { unsigned long t = a; a = b; b = t; }
-    if (b > c) { unsigned long t = b; b = c; c = t; }
+    if (a > b) {
+        unsigned long t = a;
+        a = b;
+        b = t;
+    }
+    if (b > c) {
+        unsigned long t = b;
+        b = c;
+        c = t;
+    }
     return a > b ? a : b;
 }
 
@@ -800,7 +854,10 @@ static BOOL file_sources(typename API::Array& m, typename API::Array& d, NUINT n
 }
 
 template<typename API>
-struct FileTrial { FileKind kind; NUINT n; };
+struct FileTrial {
+    FileKind kind;
+    NUINT n;
+};
 
 template<typename API>
 static BOOL file_cycle(FileTrial<API>* t) {
@@ -826,7 +883,10 @@ static Measurement measure_file(FileTrial<API>& t, unsigned long calls, unsigned
     BOOL active = FALSE;
     if (t.kind != FILE_LIFECYCLE) {
         ok = file_sources<API>(m, d, t.n);
-        if (ok) { API::init(f, m, d); active = TRUE; }
+        if (ok) {
+            API::init(f, m, d);
+            active = TRUE;
+        }
     }
     BOOL (*volatile cycle)(FileTrial<API>*) = file_cycle<API>;
     const std::clock_t start = std::clock();
@@ -855,7 +915,10 @@ static Measurement measure_file(FileTrial<API>& t, unsigned long calls, unsigned
 // ------------------------------------------------------------
 // Stream: C heap ring and spare buffer with equivalent retention.
 // ------------------------------------------------------------
-struct NativeChunk { unsigned char* data; size_t capacity; };
+struct NativeChunk {
+    unsigned char* data;
+    size_t capacity;
+};
 struct NativeStream {
     size_t lifetime, cursor;
     BYTE counter;
@@ -876,7 +939,10 @@ static BOOL native_stream_init(NativeStream** out, size_t lifetime) {
     s->spare.data = 0; s->spare.capacity = 0;
     s->slots = (NativeChunk*) (s + 1);
     s->produce = native_produce;
-    for (size_t i = 0; i < lifetime; ++i) { s->slots[i].data = 0; s->slots[i].capacity = 0; }
+    for (size_t i = 0; i < lifetime; ++i) {
+        s->slots[i].data = 0;
+        s->slots[i].capacity = 0;
+    }
     return TRUE;
 }
 static BOOL native_stream_next(NativeStream* s, size_t size, BYTE** out) {
@@ -936,7 +1002,10 @@ struct CatalystStreamAPI {
 };
 enum StreamKind { STREAM_LIFECYCLE, STREAM_STEADY, STREAM_VARIABLE };
 template<typename API>
-struct StreamTrial { StreamKind kind; NUINT size, lifetime; };
+struct StreamTrial {
+    StreamKind kind;
+    NUINT size, lifetime;
+};
 
 template<typename API>
 static BOOL stream_cycle(StreamTrial<API>* t) {
@@ -1007,14 +1076,14 @@ static void report_failure(const char* label, Measurement result, Summary& summa
 }
 
 template<typename Native, typename Catalyst>
-static void benchmark_case(const char* label, Native& native, Catalyst& comparison,
-                           Measurement (*measureNative)(Native&, unsigned long, unsigned long*, BOOL),
-                           Measurement (*measureCatalyst)(Catalyst&, unsigned long, unsigned long*, BOOL),
-                           unsigned long maxCalls, Summary& summary) {
+static void benchmark_case(const char* label, Native& native, Catalyst& comparison, Measurement (*measureNative)(Native&, unsigned long, unsigned long*, BOOL), Measurement (*measureCatalyst)(Catalyst&, unsigned long, unsigned long*, BOOL), unsigned long maxCalls, Summary& summary) {
     unsigned long n = 0, c = 0;
     Measurement result = measureNative(native, 1, &n, TRUE);
     if (result == MEASURE_OK) result = measureCatalyst(comparison, 1, &c, TRUE);
-    if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+    if (result != MEASURE_OK) {
+        report_failure(label, result, summary);
+        return;
+    }
 
     const unsigned long frequency = (unsigned long) CLOCKS_PER_SEC;
     unsigned long target = frequency / 200; // 5 ms per path.
@@ -1032,7 +1101,10 @@ static void benchmark_case(const char* label, Native& native, Catalyst& comparis
         const std::clock_t attemptStart = std::clock();
         result = measureNative(native, calls, &n, FALSE);
         if (result == MEASURE_OK) result = measureCatalyst(comparison, calls, &c, FALSE);
-        if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+        if (result != MEASURE_OK) {
+            report_failure(label, result, summary);
+            return;
+        }
         unsigned long totalTicks = 0, attemptTicks = 0;
         if (!elapsed(calibrationStart, &totalTicks) || !elapsed(attemptStart, &attemptTicks)) {
             report_failure(label, MEASURE_CLOCK, summary);
@@ -1066,11 +1138,17 @@ static void benchmark_case(const char* label, Native& native, Catalyst& comparis
             result = measureNative(native, calls, &nativeSamples[sample], TRUE);
             if (result == MEASURE_OK) result = measureCatalyst(comparison, calls, &catalystSamples[sample], TRUE);
         }
-        if (result != MEASURE_OK) { report_failure(label, result, summary); return; }
+        if (result != MEASURE_OK) {
+            report_failure(label, result, summary);
+            return;
+        }
     }
     n = median(nativeSamples);
     c = median(catalystSamples);
-    if (n == 0 || c == 0) { report_failure(label, MEASURE_CLOCK, summary); return; }
+    if (n == 0 || c == 0) {
+        report_failure(label, MEASURE_CLOCK, summary);
+        return;
+    }
     std::printf("  %-28s", label);
     print_nanoseconds(n, calls);
     print_nanoseconds(c, calls);
@@ -1104,25 +1182,24 @@ static void benchmark_case(const char* label, Native& native, Catalyst& comparis
 // ------------------------------------------------------------
 static const NUINT counts[] = {
     4,
-#if TARGET_SIZEOF_ADDRESS >= 2
+    #if TARGET_SIZEOF_ADDRESS >= 2
     32, 128,
-#else
+    #else
     8,
-#endif
+    #endif
 };
 
 static const NUINT widths[] = {
     1,
-#if TARGET_SIZEOF_ADDRESS >= 2
+    #if TARGET_SIZEOF_ADDRESS >= 2
     8, 16,
-#endif
+    #endif
 };
 
 enum Position { FIRST, MIDDLE, LAST, ABSENT };
 
 template<typename API>
-static void collection_fixture(CollectionTrial<API>& t, NUINT n, NUINT width, Position position,
-                               BOOL mapped, BOOL populated, BOOL (*operation)(CollectionTrial<API>*)) {
+static void collection_fixture(CollectionTrial<API>& t, NUINT n, NUINT width, Position position, BOOL mapped, BOOL populated, BOOL (*operation)(CollectionTrial<API>*)) {
     t.n = n; t.width = width; t.mapped = mapped; t.populate = populated; t.operation = operation;
     t.index = position == FIRST ? 0 : position == MIDDLE ? (NUINT) (n / 2) :
         position == LAST ? (NUINT) (n - 1) : n;
@@ -1134,9 +1211,7 @@ static void collection_fixture(CollectionTrial<API>& t, NUINT n, NUINT width, Po
 }
 
 template<typename Native, typename Catalyst>
-static void collection_cases(const char* heading, Position position, BOOL mapped, BOOL populated,
-                             BOOL (*nOp)(CollectionTrial<Native>*),
-                             BOOL (*cOp)(CollectionTrial<Catalyst>*), Summary& summary, NUINT onlyWidth = 0) {
+static void collection_cases(const char* heading, Position position, BOOL mapped, BOOL populated, BOOL (*nOp)(CollectionTrial<Native>*), BOOL (*cOp)(CollectionTrial<Catalyst>*), Summary& summary, NUINT onlyWidth = 0) {
     if (nOp == op_empty_lifecycle<Native> && onlyWidth > 1) return;
     std::printf("\n%s\n", heading);
     for (BYTE w = 0; w < sizeof(widths) / sizeof(widths[0]); ++w) {
@@ -1231,13 +1306,12 @@ static void benchmark_hashmap(Summary& summary) {
 }
 
 template<typename Native, typename Catalyst>
-static void hash_scaling_cases(const char* heading, Position position, BOOL mapped,
-    BOOL (*nOp)(CollectionTrial<Native>*), BOOL (*cOp)(CollectionTrial<Catalyst>*), Summary& summary) {
-#if TARGET_SIZEOF_ADDRESS >= 2
+static void hash_scaling_cases(const char* heading, Position position, BOOL mapped, BOOL (*nOp)(CollectionTrial<Native>*), BOOL (*cOp)(CollectionTrial<Catalyst>*), Summary& summary) {
+    #if TARGET_SIZEOF_ADDRESS >= 2
     const NUINT sizes[] = {1024,
-#if TARGET_SIZEOF_ADDRESS >= 4
+        #if TARGET_SIZEOF_ADDRESS >= 4
         4096
-#endif
+        #endif
     };
     std::printf("\n%s\n", heading);
     for (BYTE i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
@@ -1254,9 +1328,9 @@ static void hash_scaling_cases(const char* heading, Position position, BOOL mapp
             benchmark_case(label, native, comparison, measure_collection<Native>, measure_collection<Catalyst>, 67108864UL, summary);
         }
     }
-#else
+    #else
     (void) heading; (void) position; (void) mapped; (void) nOp; (void) cOp; (void) summary;
-#endif
+    #endif
 }
 
 static void benchmark_hash_scaling(Summary& native, Summary& linear) {
@@ -1318,9 +1392,9 @@ static void benchmark_streams(Summary& summary) {
     };
     const NUINT chunkSizes[] = {
         8, 16,
-#if TARGET_SIZEOF_ADDRESS >= 2
+    #if TARGET_SIZEOF_ADDRESS >= 2
         128, 1024,
-#endif
+    #endif
     };
     for (BYTE kind = 0; kind < 3; ++kind) {
         std::printf("\n%s\n", labels[kind]);
@@ -1364,7 +1438,10 @@ static void native_rotate_bytes(unsigned char* data, size_t left, size_t right) 
         }
         if (left == right) return;
         if (left < right) right -= left;
-        else { data += right; left -= right; }
+        else {
+            data += right;
+            left -= right;
+        }
     }
     if (left <= right) {
         ::memcpy(scratch, data, left);
@@ -1422,11 +1499,17 @@ struct NativeSequenceAPI {
         if (Queue) normalize(c, a.capacity, 0);
         return native_capacity(a, target);
     }
-    static BOOL release(Data& c) { c.head = 0; return native_free(c.storage); }
+    static BOOL release(Data& c) {
+        c.head = 0;
+        return native_free(c.storage);
+    }
     static NUINT count(const Data& c) { return (NUINT) c.storage.count; }
     static NUINT capacity(const Data& c) { return (NUINT) c.storage.capacity; }
     static const BYTE* data(const Data& c) { return c.storage.keys; }
-    static void clear(Data& c) { c.storage.count = 0; c.head = 0; }
+    static void clear(Data& c) {
+        c.storage.count = 0;
+        c.head = 0;
+    }
     static void put(Data& c, const BYTE* value) {
         NativeCollection& a = c.storage;
         size_t tail = a.count;
@@ -1485,7 +1568,11 @@ struct CatalystStackAPI {
 
 enum SequenceKind { SEQ_LIFECYCLE, SEQ_PEEK, SEQ_EMPTY, SEQ_CYCLE, SEQ_RESIZE, SEQ_RESIZE_STRAIGHT, SEQ_NOOP, SEQ_CLEAR };
 template<typename API>
-struct SequenceTrial { SequenceKind kind; NUINT n, width; BOOL fifo; };
+struct SequenceTrial {
+    SequenceKind kind;
+    NUINT n, width;
+    BOOL fifo;
+};
 
 template<typename API>
 static void sequence_fill(typename API::Data& c, NUINT n, NUINT width) {
@@ -1683,7 +1770,10 @@ struct CatalystPoolAPI {
 
 enum PoolKind { POOL_LIFECYCLE, POOL_CYCLE, POOL_CYCLE_FIRST, POOL_CYCLE_MIDDLE, POOL_HIT, POOL_MISS, POOL_FULL, POOL_RESIZE, POOL_NOOP, POOL_CLEAR };
 template<typename API>
-struct PoolTrial { PoolKind kind; NUINT n, width; };
+struct PoolTrial {
+    PoolKind kind;
+    NUINT n, width;
+};
 
 template<typename API>
 static BOOL pool_fill(typename API::Data& p, NUINT n, NUINT width) {
@@ -1801,14 +1891,14 @@ static void benchmark_sequence(const char* heading, BOOL fifo, Summary& summary)
     const char* labels[] = {"init + expand + free", "peek", "empty removal + peek",
         "remove + insert", "remove + insert + expand + shrink", "expand + shrink (unwrapped)", "expand + shrink (no-op)", "clear + refill"};
     const NUINT sizes[] = {4,
-#if TARGET_SIZEOF_ADDRESS >= 2
+    #if TARGET_SIZEOF_ADDRESS >= 2
         32, 128, 1024
-#if TARGET_SIZEOF_ADDRESS >= 4
+        #if TARGET_SIZEOF_ADDRESS >= 4
         , 4096
-#endif
-#else
+        #endif
+    #else
         8
-#endif
+    #endif
     };
     std::printf("\n%s\n", heading);
     for (BYTE k = 0; k < (BYTE) 8; ++k) {
@@ -1833,14 +1923,14 @@ static void benchmark_pools(Summary& summary) {
         "acquire + release (first free)", "acquire + release (middle free)", "contains + get (hit)", "contains + get + release (miss)", "acquire (full)",
         "expand + shrink (sparse high index)", "expand + shrink (no-op)", "clear + refill"};
     const NUINT sizes[] = {5,
-#if TARGET_SIZEOF_ADDRESS >= 2
+    #if TARGET_SIZEOF_ADDRESS >= 2
         33, 129, 1025
-#if TARGET_SIZEOF_ADDRESS >= 4
+        #if TARGET_SIZEOF_ADDRESS >= 4
         , 4097
-#endif
-#else
+        #endif
+    #else
         9
-#endif
+    #endif
     };
     std::printf("\nPool (C reference with byte-scanned occupancy bitmap)\n");
     for (BYTE k = 0; k < (BYTE) 10; ++k) {

@@ -1,9 +1,9 @@
 #include "cmakecfg.h"
 #if TARGET_PLATFORM_WIN32
 #include "cattrlib.internal.hpp"
-#ifndef WIN32_LEAN_AND_MEAN
+    #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
-#endif
+    #endif
 #include <windows.h>
 
 using namespace catalyst;

@@ -55,13 +55,13 @@ static inline NUINT catrl_find_byte(const BYTE* current, NUINT count, BYTE first
     }
 #endif
 #if CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT
-#if CATALYST_SUPPORTS_64BIT
+    #if CATALYST_SUPPORTS_64BIT
     typedef ULONG CATRL_SEARCH_WORD;
     const CATRL_SEARCH_WORD ones = (CATRL_SEARCH_WORD) (CATALYST_ULONG_MAX / (ULONG) CATALYST_BYTE_MAX);
-#else
+    #else
     typedef UINT CATRL_SEARCH_WORD;
     const CATRL_SEARCH_WORD ones = (CATRL_SEARCH_WORD) (CATALYST_UINT_MAX / (UINT) CATALYST_BYTE_MAX);
-#endif
+    #endif
     if (count >= (NUINT) sizeof(CATRL_SEARCH_WORD)) {
         const CATRL_SEARCH_WORD high = (CATRL_SEARCH_WORD) (ones << 7);
         const CATRL_SEARCH_WORD pattern = (CATRL_SEARCH_WORD) (ones * (CATRL_SEARCH_WORD) first);
@@ -71,19 +71,19 @@ static inline NUINT catrl_find_byte(const BYTE* current, NUINT count, BYTE first
          * All loads are within the checked extent and need no alignment. */
         while ((NUINT) (count - index) >= group) {
             CATRL_SEARCH_WORD a, b, c, d;
-#if defined(__GNUC__) || defined(__clang__)
+    #if defined(__GNUC__) || defined(__clang__)
             __builtin_memcpy(&a, current, sizeof(a));
             __builtin_memcpy(&b, current + width, sizeof(b));
             __builtin_memcpy(&c, current + (NUINT) (width * (NUINT) 2), sizeof(c));
             __builtin_memcpy(&d, current + (NUINT) (width * (NUINT) 3), sizeof(d));
-#else
+    #else
             for (BYTE i = 0; i < (BYTE) sizeof(a); ++i) {
                 ((BYTE*) &a)[i] = current[i];
                 ((BYTE*) &b)[i] = current[width + i];
                 ((BYTE*) &c)[i] = current[(NUINT) (width * (NUINT) 2) + i];
                 ((BYTE*) &d)[i] = current[(NUINT) (width * (NUINT) 3) + i];
             }
-#endif
+    #endif
             a ^= pattern; b ^= pattern; c ^= pattern; d ^= pattern;
             a = (CATRL_SEARCH_WORD) ((a - ones) & ~a & high);
             b = (CATRL_SEARCH_WORD) ((b - ones) & ~b & high);
@@ -103,13 +103,13 @@ static inline NUINT catrl_find_byte(const BYTE* current, NUINT count, BYTE first
                 }
                 /* Borrow propagation cannot mark a byte before the first
                  * true match in little-endian memory order. */
-#if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-#if CATALYST_SUPPORTS_64BIT && defined(__SIZEOF_LONG_LONG__) && __SIZEOF_LONG_LONG__ == 8
+    #if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        #if CATALYST_SUPPORTS_64BIT && defined(__SIZEOF_LONG_LONG__) && __SIZEOF_LONG_LONG__ == 8
                 return (NUINT) (index + offset + (NUINT) ((NUINT) __builtin_ctzll(matches) / (NUINT) 8));
-#elif !CATALYST_SUPPORTS_64BIT && CATALYST_SUPPORTS_32BIT && defined(__SIZEOF_INT__) && __SIZEOF_INT__ == 4
+        #elif !CATALYST_SUPPORTS_64BIT && CATALYST_SUPPORTS_32BIT && defined(__SIZEOF_INT__) && __SIZEOF_INT__ == 4
                 return (NUINT) (index + offset + (NUINT) ((NUINT) __builtin_ctz(matches) / (NUINT) 8));
-#endif
-#endif
+        #endif
+    #endif
                 for (NUINT i = 0; i < width; ++i) {
                     if (current[offset + i] == first) return (NUINT) (index + offset + i);
                 }
@@ -121,21 +121,21 @@ static inline NUINT catrl_find_byte(const BYTE* current, NUINT count, BYTE first
          * one word per test rather than four scalar byte comparisons. */
         while ((NUINT) (count - index) >= width) {
             CATRL_SEARCH_WORD word;
-#if defined(__GNUC__) || defined(__clang__)
+    #if defined(__GNUC__) || defined(__clang__)
             __builtin_memcpy(&word, current, sizeof(word));
-#else
+    #else
             for (BYTE i = 0; i < (BYTE) sizeof(word); ++i) ((BYTE*) &word)[i] = current[i];
-#endif
+    #endif
             word ^= pattern;
             const CATRL_SEARCH_WORD matches = (CATRL_SEARCH_WORD) ((word - ones) & ~word & high);
             if (matches != 0) {
-#if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-#if CATALYST_SUPPORTS_64BIT && defined(__SIZEOF_LONG_LONG__) && __SIZEOF_LONG_LONG__ == 8
+    #if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        #if CATALYST_SUPPORTS_64BIT && defined(__SIZEOF_LONG_LONG__) && __SIZEOF_LONG_LONG__ == 8
                 return (NUINT) (index + (NUINT) ((NUINT) __builtin_ctzll(matches) / (NUINT) 8));
-#elif !CATALYST_SUPPORTS_64BIT && CATALYST_SUPPORTS_32BIT && defined(__SIZEOF_INT__) && __SIZEOF_INT__ == 4
+        #elif !CATALYST_SUPPORTS_64BIT && CATALYST_SUPPORTS_32BIT && defined(__SIZEOF_INT__) && __SIZEOF_INT__ == 4
                 return (NUINT) (index + (NUINT) ((NUINT) __builtin_ctz(matches) / (NUINT) 8));
-#endif
-#endif
+        #endif
+    #endif
                 for (NUINT i = 0; i < width; ++i)
                     if (current[i] == first) return (NUINT) (index + i);
             }

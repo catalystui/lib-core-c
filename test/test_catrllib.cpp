@@ -64,7 +64,10 @@ int main() {
         BOOL passed = TRUE;
         for (BYTE c = 0; c < (BYTE) sizeof(counts) && passed; ++c) {
             BYTE count = counts[c];
-            if (!status_code_is_success(map_expand(&map, count).status)) { passed = FALSE; break; }
+            if (!status_code_is_success(map_expand(&map, count).status)) {
+                passed = FALSE;
+                break;
+            }
             for (BYTE i = 0; i < count; ++i) {
                 BYTE key = (BYTE) (i ^ (BYTE) 0xA5);
                 if (!map_add(&map, &key, &i)) passed = FALSE;
@@ -392,7 +395,13 @@ int main() {
     {
         NUINT lifetimes[] = { 1, 3 };
         NUINT sizes[] = { 16, 32, 8, 1, 2, 0, 3, 1, 24, 2, 1, 1 };
-        struct ProducerTest { STATUS_CODE status; DETAIL_CODE detail; STATUS_CODE expectedStatus; OPERATION_CODE expectedOperation; DETAIL_CODE expectedDetail; };
+        struct ProducerTest {
+            STATUS_CODE status;
+            DETAIL_CODE detail;
+            STATUS_CODE expectedStatus;
+            OPERATION_CODE expectedOperation;
+            DETAIL_CODE expectedDetail;
+        };
         ProducerTest outcomes[] = {
             { STATUS_CODE_SUCCESS_NOOP, 0, STATUS_CODE_SUCCESS_NOOP, 0x03, 0 },
             { STATUS_CODE_WARNING, 0x35, STATUS_CODE_WARNING, 0x03, 0x35 },
@@ -726,9 +735,15 @@ int main() {
         if (check(&failed, matches(catrl_pool_expand(&pool, 9), STATUS_CODE_SUCCESS, 0x3A, 5), "pool expand across bitmap boundary")) {
             BOOL passed = TRUE;
             for (NUINT i = 0; i < 9; ++i) {
-                if (!catrl_pool_acquire(&pool, &index) || index != i) { passed = FALSE; break; }
+                if (!catrl_pool_acquire(&pool, &index) || index != i) {
+                    passed = FALSE;
+                    break;
+                }
                 BYTE* slot = (BYTE*) pool_get(&pool, index);
-                if (slot == 0) { passed = FALSE; break; }
+                if (slot == 0) {
+                    passed = FALSE;
+                    break;
+                }
                 slot[0] = (BYTE) i; slot[1] = 0xA5;
             }
             check(&failed, passed && pool.cardinality == 9 &&

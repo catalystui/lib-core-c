@@ -762,24 +762,24 @@ CATALYST_BOOL catrl_pool_acquire(CATRLLIB_POOL* pool, CATALYST_NUINT* index) {
      * search when the first byte is completely occupied. */
     if (occupied[0] == CATALYST_BYTE_MAX) {
 #if CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT
-#if CATALYST_SUPPORTS_64BIT
+    #if CATALYST_SUPPORTS_64BIT
         typedef ULONG CATRL_POOL_WORD;
         const CATRL_POOL_WORD full = CATALYST_ULONG_MAX;
-#else
+    #else
         typedef UINT CATRL_POOL_WORD;
         const CATRL_POOL_WORD full = CATALYST_UINT_MAX;
-#endif
+    #endif
         const NUINT width = (NUINT) sizeof(CATRL_POOL_WORD);
         const NUINT bytes = catrl_pool_bitmap_size(pool->capacity);
         /* Skip full words, using byte access for unaligned storage and for
          * the final partial word. The all-ones test is endian independent. */
         while ((NUINT) (bytes - i) >= width) {
             CATRL_POOL_WORD word;
-#if defined(__GNUC__) || defined(__clang__)
+    #if defined(__GNUC__) || defined(__clang__)
             __builtin_memcpy(&word, occupied + i, sizeof(word));
-#else
+    #else
             for (BYTE j = 0; j < (BYTE) sizeof(word); ++j) ((BYTE*) &word)[j] = occupied[i + j];
-#endif
+    #endif
             if (word != full) break;
             i = (NUINT) (i + width);
         }
