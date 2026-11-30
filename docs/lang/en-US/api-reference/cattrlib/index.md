@@ -19,13 +19,13 @@ Provides Event, Process, Thread and Dispatcher operations for notification, exec
 
 ## Usage Notes
 
-CATTRLIB implements Process, Thread and Dispatcher relationships from FRELSPEC. Shared execution bookkeeping uses Catalyst memory and collection operations; native execution and synchronization use POSIX on Linux and macOS or Win32 on Windows. CMake builds CATTRLIB for these targets. Other targets, including 8-bit systems without an implemented backend, do not currently provide CATTRLIB execution.
+CATTRLIB implements FRELSPEC Process, Thread, and Dispatcher relationships. Bookkeeping uses Catalyst memory and collections; execution and synchronization use POSIX (Linux/macOS) or Win32 (Windows). CMake builds this module only for those targets.
 
 Standalone Events own an ordered Array of subscribers and borrow subscriber contexts. They invoke synchronously on the calling thread and require no native event handle. Callers synchronize mutation against all access; concurrent invocation of an unchanged Event is permitted if subscriber contexts are synchronized. Do not change subscriptions or free an Event during invocation.
 
-Initialize unused storage only. Do not shallow-copy owning records, mutate their fields directly or separately release their allocations. Keep Process records live while Threads borrow them, and Thread records live while Dispatchers borrow them. Keep executable and argument storage valid through their documented lifetimes. Serialize lifecycle changes against external uses. Submission, counting, waiting, polling and closing synchronize internally on successfully initialized dispatchers.
+Initialize unused storage; do not shallow-copy owning records, change fields, or free their allocations separately. Processes must outlive borrowing Threads, and Threads must outlive borrowing Dispatchers. Preserve executable and argument lifetimes; serialize lifecycle changes against external use. Initialized dispatchers synchronize submission, counting, waiting, polling, and closing internally.
 
-A dispatcher does not automatically start, join or service its thread. The associated thread calls wait and poll as needed. The caller closes admission before service ends if other callers may still submit or wait. Close does not establish quiescence; all access must cease before free. Entries and callbacks must return normally. Native cancellation, forced termination and cyclic awaited dependencies are outside the contract.
+A dispatcher does not start, join, or service its thread; the associated thread calls wait and poll. Close admission before service ends if callers may submit or wait. Closing is not quiescence: all access must cease before free. Callbacks must return normally; cancellation by native APIs, forced termination, and cyclic awaited dependencies are outside the contract.
 
 Pending invocations are distinct even when executable references and arguments match. Invocation records are reserved in a Pool. FIFO membership uses a Queue only; custom selection uses a Set only. The public count operation works in both modes. A custom rule receives live references while holding the monitor and must not modify pending storage or reenter the dispatcher.
 
@@ -193,7 +193,9 @@ typedef struct CATTRLIB_DISPATCHER {
 - `closed`: Invoked by the closing thread once, after close cancels pending work.  
 - `state`: Owned opaque monitor, Pool and FIFO bookkeeping.
 
-The dispatcher initializes and owns its five Events. Subscribe and unsubscribe only while all dispatcher operations are quiescent (including callbacks); do not separately invoke or free these events. Each subscriber receives its registered context and the dispatcher pointer as invocation arguments, not a reference to a particular work item. Handlers run synchronously outside the monitor and must return normally without waiting on dispatcher progress. They may query the dispatcher. Different threads may deliver notifications concurrently; no cross-thread delivery order is promised. Synchronize shared subscriber contexts as needed. Close notifications follow cancellation of the work removed by close.
+The dispatcher owns five Events. Change subscriptions only while dispatcher operations and callbacks are quiescent; never invoke or free these events separately. Subscribers receive their context and the dispatcher, not a work-item reference.
+
+Handlers run synchronously outside the monitor. They may query the dispatcher but must return normally without waiting on its progress. Concurrent delivery has no cross-thread ordering guarantee; synchronize shared contexts. Close notifications follow cancellation of removed work.
 
 **C++ equivalent:** `catalyst::DISPATCHER`.
 

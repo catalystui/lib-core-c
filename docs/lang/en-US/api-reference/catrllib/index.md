@@ -19,19 +19,21 @@ Provides Set, Map, Array, File, Stream, Queue, Stack, Pool, Registry, HashSet, a
 
 ## Usage Notes
 
-Collection-owned storage uses CATMMLIB's managed heap. Callers release it only through the owning collection operations; backing storage may be retained for reuse.
+Collection-owned storage uses [CATMMLIB](../catmmlib/index.md)'s managed heap. Release it through the owning collection; storage may be retained for reuse. CATRLLIB requires no wider numeric representation or native operation of its own.
 
-CATRLLIB uses [CATMMLIB](../catmmlib/index.md) for internal storage and lifecycle. It requires no wider numeric representation or platform-specific operation of its own. Set and Map lookups search their contiguous live representations; optional word-parallel and compiler-supported vector comparisons accelerate byte equality without changing search results or reading beyond the live extent. Scalar fallbacks remain available on narrow targets.
+Set and Map search contiguous live representations. Optional word-parallel and compiler-vector paths accelerate equality and byte-key search without changing results or reading past live storage; narrow targets retain scalar paths.
 
 Initialize unused collection storage only; do not shallow-copy owning collections or modify bookkeeping directly. Synchronize access externally.
 
 Set, Map, Array, Queue, Stack, Registry, HashSet, and HashMap own copies of fixed-size byte representations. Initialize representation bytes consistently, including padding. Collections do not perform typed comparisons, construct or destroy objects, release referenced objects, or securely erase removed data.
 
-Capacity counts slots, not bytes. Reserve space before insertion; insertion never allocates except Registry registration, which may allocate lookup pages and their directory. Only live slots represent elements. Pool owns its slot and bitmap storage; clients initialize acquired slot contents before reading them. Queue, Stack, and Pool borrow pointers only while their relevant slot remains live; reacquire after mutation or resize/free attempts. Use current pointers after Map, HashSet, and HashMap resizing, including partial failure. Allocation extents use `CATALYST_NUINT` and follow CATMMLIB's allocation and resizing guarantees.
+Capacity counts slots, not bytes. Reserve before insertion; only Registry registration may allocate lookup pages or their directory. Only live slots represent elements. Pool owns its slots and bitmap; initialize acquired contents before reading.
+
+Borrow Queue, Stack, and Pool pointers only while their slots remain live; reacquire after mutation or resize/free attempts. Reacquire Map, HashSet, and HashMap pointers after resize, including partial failure. Extents use `CATALYST_NUINT` and follow CATMMLIB allocation and resize guarantees.
 
 Copy inputs and removal outputs must lie outside the collection object and its allocations. Search inputs may identify live elements or keys, including Map and HashMap replacement keys.
 
-Registry assigns monotonically increasing numeric identities and never reuses them during the initialized object's lifetime. Its dense data and key storage share the logical slot count. Lookup uses lazily allocated 16-entry pages and constant-time numeric addressing; empty pages are released on deregistration. Registration can resize the page directory; the directory and partially occupied pages retain some unused storage. Deregistration may move the last element, so reacquire borrowed pointers after mutation or resize/free attempts. Identities are local to a Registry, not portable across objects or executions.
+Registry assigns monotonically increasing numeric identities, never reused during an initialized object's lifetime. Identities are local to that Registry and execution. Dense data and keys share a slot count; lazily allocated 16-entry lookup pages provide constant-time numeric addressing. Empty pages are released; the directory and partial pages may retain storage. Registration can resize the directory. Deregistration may move the last element; reacquire pointers after mutation or resize/free attempts.
 
 HashSet and HashMap implement Set and Map relationships using a separate hash bucket index over contiguous live elements or keys. Hashing and equality operate on representation bytes; do not modify stored HashSet elements, HashMap keys, or bucket entries directly. HashMap values remain writable. Bucket capacity is distinct from element or pair capacity and normally equals twice that capacity; partial shrink or cleanup may retain additional buckets.
 
@@ -402,7 +404,9 @@ typedef struct CATRLLIB_REGISTRY {
 
 **C++ equivalent:** `catalyst::REGISTRY`.
 
-Element bytes need not be unique. Identities start at zero and remain stable while registered, irrespective of physical storage order; deregistered identities are never reissued by this initialized object, even after clear or free. Reinitialization begins a new identity domain. No hashing or string operations are used. Resolution is O(1); removal is O(1) in element count plus the cost of copying one element and any heap release. Registration is O(1) with reserved element storage and an existing page, but may allocate a page or resize the directory. Directory growth is geometric where representable. Do not change keys, pages, or bookkeeping directly. All allocations belong to the Registry.
+Element bytes need not be unique. Identities start at zero, remain stable while registered, and are not reused after deregistration, clear, or free. Reinitialization begins a new identity domain. Lookup uses numeric addressing rather than hashing or strings.
+
+Resolution is O(1); removal is O(1) in element count plus one element copy and any heap release. Registration is O(1) with reserved element storage and an existing page; it may allocate pages or geometrically grow the directory where representable. All allocations belong to the Registry; do not modify keys, pages, or bookkeeping directly.
 
 ### CATRLLIB_HASHSET
 

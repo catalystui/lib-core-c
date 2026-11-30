@@ -6,15 +6,21 @@ Provides explicitly owned, mutable UTF-8 strings with managed collection storage
 **C++ Header:** `catstlib.hpp`  
 **Namespace:** `catalyst`  
 **Library:** `catst`  
-**Dependencies:** [CATALYST](../catalyst/index.md), [CATTELIB](../cattelib/index.md), [CATMMLIB](../catmmlib/index.md), [CATRLLIB](../catrllib/index.md).
+**Dependencies:** [CATALYST](../catalyst/index.md), [CATTELIB](../cattelib/index.md), [CATMMLIB](../catmmlib/index.md), [CATRLLIB](../catrllib/index.md)
 
 ## Usage Notes
 
-Strings own an opaque descriptor and, when needed, a managed Array of one-byte UTF-8 code units. Initially an empty string borrows a static terminator; positive reservation or nonempty text allocates backing storage. Capacity grows to the exact required extent unless already sufficient. Heap metadata may further limit representable payload sizes.
+Strings own an opaque descriptor and, when needed, a managed Array of UTF-8 bytes. Initially empty strings borrow a static terminator. Positive reservation or nonempty text allocates backing storage; growth reserves the exact required extent. Heap metadata may limit payload size.
 
-Strings contain valid Unicode scalar sequences terminated by NUL in accordance with [FDEFSPEC](https://catalystui.org/specifications/languages/fdefspec/). U+0000 is reserved for termination; a leading U+FEFF is content. No normalization, case folding, locale rules, or grapheme segmentation occurs. Size and capacity exclude the NUL; length and indices count scalars. Size, capacity, and emptiness are constant-time; scalar indexing and length require scanning.
+Strings contain valid Unicode scalars encoded as NUL-terminated UTF-8 ([FDEFSPEC](https://catalystui.org/specifications/languages/fdefspec/)). U+0000 terminates text; leading U+FEFF is content. No normalization, case folding, locale rules, or grapheme segmentation occurs.
 
-Callers establish valid live handles, readable input termination, valid scalar indices and ranges, non-overlapping input for mutation, writable output slots, and external synchronization as applicable. Borrowed data is read-only; reacquire it after mutation, resize, or free attempts. Do not release borrowed data independently. The caller owns the descriptor until successful release. Failed mutations preserve existing text and capacity; a partially completed free may leave an empty live descriptor.
+Size and capacity exclude the terminator; length and indices count scalars. Size, capacity, and emptiness are O(1); length and scalar indexing scan text. Reserved mutations avoid allocation when the new contents fit. Scalar traversal may use wider word scans when supported.
+
+Establish live handles, readable terminated input, valid scalar indices and ranges, non-overlapping mutation input, writable outputs, and external synchronization. Borrowed data is read-only; reacquire after mutation, resize, or free attempts. Never release it independently.
+
+Failed mutations preserve text and capacity. The caller owns the descriptor until successful free; partial cleanup may leave an empty live descriptor.
+
+For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ## Macro Summary
 

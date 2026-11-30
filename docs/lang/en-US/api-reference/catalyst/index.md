@@ -132,7 +132,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ### Numerics
 
-All supported targets provide eight-bit byte types. Wider integer and floating-point types are conditional; use the corresponding availability macros. The native-width types are selected by the configured pointer size. C90 examples show a typical matching native type; the actual typedef selects the first of `short`, `int`, and `long` with the required size and range.
+Eight-bit byte types are required. Guard optional integer and floating-point types; native-width types follow the configured pointer size. C90 examples show typical matching types; actual typedefs select the first `short`, `int`, or `long` with the required size and range.
 
 #### CATALYST_BIT
 
@@ -412,7 +412,9 @@ typedef CATALYST_BYTE CATALYST_TEXT_ENCODING;
 
 #### CATALYST_CODEPOINT
 
-Represents a Unicode codepoint in four bytes. When `CATALYST_SUPPORTS_32BIT` is true, it stores the numeric value as a native `CATALYST_UINT`; otherwise it stores four most-significant-byte-first bytes. The numeric value is independent of native byte order, but object layout and alignment may differ. Do not serialize this structure as raw bytes or mix binaries built with different representations. Unicode codepoints range from U+0000 through U+10FFFF; Unicode scalar values exclude the surrogate range U+D800–U+DFFF. The structure itself does not validate these ranges.
+Four-byte representation: native `CATALYST_UINT` when `CATALYST_SUPPORTS_32BIT` is true, otherwise four most-significant-byte-first bytes. The logical value is independent of native byte order; layout and alignment may differ. Do not serialize object storage or mix binaries using different representations.
+
+Codepoints range from U+0000 to U+10FFFF; scalar values exclude U+D800–U+DFFF. The type does not validate these ranges.
 
 ```c
 typedef struct CATALYST_CODEPOINT {

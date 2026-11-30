@@ -24,12 +24,12 @@
 </div>
 </div>
 
-Core provides portable building blocks based on the [Foundational Definitions Specification (FDEFSPEC)](https://catalystui.org/specifications/languages/fdefspec/) and [Foundational Relationships Specification (FRELSPEC)](https://catalystui.org/specifications/languages/frelspec/). Its native C ABI allows libraries to share data representations and operations independently of programming language, operating system, or hardware.
+Core provides portable C ABI building blocks based on the [Foundational Definitions Specification (FDEFSPEC)](https://catalystui.org/specifications/languages/fdefspec/) and [Foundational Relations Specification (FRELSPEC)](https://catalystui.org/specifications/languages/frelspec/), independent of programming language, operating system, and hardware.
 
-Core is designed to be implementable even on 8-bit systems while taking advantage of wider numeric representations where beneficial. It is independent of every layer and sensory domain of the CatalystUI model, and exists to support them all.
+Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmetic, using wider representations where beneficial. It supports every CatalystUI layer and sensory domain; platform-specific services require a native backend.
 
 > [!NOTE]
-> Core is in beta development (1.0.0-beta.1). Core types, text encoding, memory, collections, process and thread operations (on supported platforms), and object-oriented composite relationships are implemented. API and ABI stability are not yet guaranteed.
+> Core is in beta development (1.0.0-beta.3). Foundational types, text encoding, memory, collections, UTF-8 strings, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
 
 ## Libraries
 
@@ -66,8 +66,17 @@ Core is designed to be implementable even on 8-bit systems while taking advantag
 
 **[CATRLLIB](api-reference/catrllib/index.md)**
 
-<p style="margin:0 0 0.85rem;max-width:20rem;">Store collections, resolve Files, and produce Streams.</p>
+<p style="margin:0 0 0.85rem;max-width:20rem;">Store collections, assign Registry identities, resolve Files, and produce Streams.</p>
 <small style="opacity:0.8;margin-top:auto;">Link: <code>catrl</code></small>
+</div>
+
+<div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 22%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 4%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">
+<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block;width:32px;height:32px;margin:0.15rem auto 0.8rem;opacity:0.9;"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h7M7 17h4"/></svg>
+
+**[CATSTLIB](api-reference/catstlib/index.md)**
+
+<p style="margin:0 0 0.85rem;max-width:20rem;">Allocate, manipulate, and compare UTF-8 strings.</p>
+<small style="opacity:0.8;margin-top:auto;">Link: <code>catst</code></small>
 </div>
 
 <div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 22%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 4%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">
@@ -111,7 +120,7 @@ cmake --build --preset aclang17-darwin24.6-arm64-release
 
 Already cloned? Run `git submodule update --init --recursive` to initialize the shared build infrastructure. Presets depend on the installed toolchain and do not guarantee runtime support.
 
-The [compile workflow](https://github.com/catalystui/lib-core-c/actions/workflows/compile.yml) checks C90/C++98 on x86 and C99/C++11 on x64 with GCC on Linux.
+The [compile workflow](https://github.com/catalystui/lib-core-c/actions/workflows/compile.yml) checks C90/C++98 on x86, C99/C++11 on x64, optional-width text encoding fallbacks, and portable-module AVR cross-compilation. Cross-compilation does not establish hardware execution.
 
 ### Consuming Core
 
@@ -123,6 +132,7 @@ Core provides the same namespaced CMake targets when built from source or instal
 | CATTELIB | `Catalyst::catte_static` | `Catalyst::catte_shared` |
 | CATMMLIB | `Catalyst::catmm_static` | `Catalyst::catmm_shared` |
 | CATRLLIB | `Catalyst::catrl_static` | `Catalyst::catrl_shared` |
+| CATSTLIB | `Catalyst::catst_static` | `Catalyst::catst_shared` |
 | CATTRLIB (where implemented) | `Catalyst::cattr_static` | `Catalyst::cattr_shared` |
 | CATOOLIB | `Catalyst::catoo_static` | `Catalyst::catoo_shared` |
 
@@ -152,7 +162,9 @@ A parent project can declare the revision first or set `FETCHCONTENT_SOURCE_DIR_
 
 #### Installed dependency
 
-[GitHub Releases](https://github.com/catalystui/lib-core-c/releases) provides published target-specific packages. Maintainers can run the [Publish Release workflow](https://github.com/catalystui/lib-core-c/actions/workflows/release.yml) manually from `main` after updating Core's version metadata. It builds all configured release targets before publishing a version tag at the built commit; each archive contains the installed libraries, headers, CMake package, and license notices. Verification executables are run during release validation but are not distributed; performance executables are also excluded. Published static archives use native machine code rather than IPO. Windows ARM64 uses a native ARM64 runner and executes the same verification programs as the other targets.
+Download target-specific packages from [GitHub Releases](https://github.com/catalystui/lib-core-c/releases). Each includes installed libraries, headers, CMake package files, and license notices. Published static archives contain native machine code, not IPO data; verification and performance executables are excluded.
+
+Maintainers can run the [Publish Release workflow](https://github.com/catalystui/lib-core-c/actions/workflows/release.yml) from `main` after updating version metadata. It builds and verifies configured release targets (including native Windows ARM64) before publishing a tag at the built commit.
 
 After building Core, install into a dedicated prefix for the chosen target and configuration. For the Apple Silicon preset above:
 
@@ -168,7 +180,9 @@ find_package(catalyst-core CONFIG REQUIRED)
 target_link_libraries(my_application PRIVATE Catalyst::catte_static)
 ```
 
-Installed packages require a compatible target ABI and toolchain. The package checks the operating system, pointer width when available, and explicitly declared Catalyst target identifiers; these checks do not establish every aspect of binary compatibility. Release static archives use IPO by default; configure Core with `CATALYST_RELEASE_STATIC_IPO=OFF` for native machine-code archives intended for distribution. Prerelease versions do not guarantee compatibility; pin the intended source revision or select the corresponding binary package rather than relying on the numeric version alone. Shared-library consumers must deploy the corresponding runtime libraries and ABI aliases where the native loader can find them.
+Installed packages require a compatible target ABI and toolchain. Package checks cover the OS, pointer width when available, and explicitly declared Catalyst target identifiers, not every aspect of ABI compatibility.
+
+Release static IPO is enabled by default; use `CATALYST_RELEASE_STATIC_IPO=OFF` for distributable machine-code archives. Pin the intended source revision or corresponding binary package because prerelease compatibility is not guaranteed. Deploy shared runtime libraries and ABI aliases where the native loader can find them.
 
 ## AI-Assisted Development
 

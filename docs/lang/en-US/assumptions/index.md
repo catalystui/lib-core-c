@@ -23,7 +23,7 @@ The C++ aliases of C types preserve their representations. The compiled librarie
 
 ## Numerics and Arithmetic
 
-**Eight-bit arithmetic is Core's minimum compatibility guarantee, not its performance target. Core uses Catalyst's numerical guarantees to remain portable while taking advantage of available representations.** When alternative arithmetic paths are useful, select them at compile time in descending order (64-bit, 32-bit, 16-bit, 8-bit fallback), without adding redundant paths.
+**Eight-bit arithmetic is Core's minimum compatibility guarantee, not its performance target.** Select beneficial arithmetic paths at compile time: 64-, 32-, 16-, then 8-bit fallback. Omit redundant paths.
 
 ### Numeric Representations
 
@@ -58,7 +58,7 @@ The [Foundational Definitions Specification (FDEFSPEC)](https://catalystui.org/s
 
 The `CATALYST_SUPPORTS_*` definitions indicate whether Catalyst provides an optional representation, not whether the processor executes arithmetic of that width directly. A conforming C implementation may lack an exact Catalyst representation.
 
-Optional types require their corresponding `#if` guards. Defined representations may be converted to, packed into, and manipulated using supported Catalyst numeric types, preserving their meaning and logical order without assuming native memory layout. `NINT` and `NUINT` retain their target-specific pointer width.
+Guard optional types with `#if CATALYST_SUPPORTS_*`. Preserve logical representations and byte order when converting or packing values; do not assume native layout. `NINT` and `NUINT` retain pointer width, including one-byte pointers.
 
 ### Arithmetic
 
@@ -101,9 +101,7 @@ All arithmetic, including intermediate calculations, uses Catalyst-defined numer
 <div style="margin-top:0.65rem;opacity:0.8;"><small>Conceptual compile-time selection; SUPPORTS_* abbreviates CATALYST_SUPPORTS_*.</small></div>
 </div>
 
-All paths must produce equivalent mathematical results and observable behavior. Select beneficial optimizations using `CATALYST_SUPPORTS_*`, accounting for carry, overflow, truncation, signedness, and promotions. Representational availability alone does not guarantee a performance improvement.
-
-**Why?** Compatibility defines the minimum capabilities required to use Core, not a limit on its performance.
+All paths must preserve mathematical results and observable behavior, including carry, overflow, truncation, signedness, and promotions. Availability does not guarantee speed.
 
 ### Consumer Requirements
 
@@ -154,7 +152,7 @@ On such a target, [`RESULT`](../api-reference/catalyst/index.md#result-members) 
 </div>
 </div>
 
-**Why?** Establish preconditions once, then compose operations without repeatedly checking them. Valid internal state is established during creation and preserved through mutation. This avoids redundant work without hiding genuine operational failures as caller preconditions.
+Establish preconditions once and preserve valid internal state through mutation. Avoid redundant checks without treating operational failures as caller misuse.
 
 <div style="box-sizing:border-box;min-width:0;padding:1rem;border:1px solid color-mix(in srgb, currentColor 22%, transparent);border-radius:10px;background:color-mix(in srgb, currentColor 4%, transparent);margin:1rem 0;">
 <div style="text-align:center;font-weight:600;">Example · Decoding UTF-8</div>
@@ -201,12 +199,12 @@ Return `CATALYST_RESULT` (`RESULT` in C++) by value on every exit, including suc
 | [`catte_ascii_length`](../api-reference/cattelib/index.md#catte_ascii_length) | `CATALYST_NUINT` | Length is an ordinary value. |
 | Non-reporting procedure | `void` | Writes outputs or mutates existing storage without a reportable outcome. |
 
-Zero, false, equality, emptiness, absence, and no-ops are not inherently failures. For example, an empty ASCII string has length zero; this is an ordinary successful outcome. An operation that already requires a Result follows its documented no-op contract.
+Zero, false, equality, emptiness, absence, and no-ops are not inherently failures. Reporting operations retain their documented no-op contracts.
 
 ### Reporting Boundaries
 
-Report at the outermost boundary responsible for operational validation and failure handling. Use non-reporting primitives once their preconditions have been established. An internal step that can still produce a reportable outcome must report it; performance is not a reason to suppress required diagnostics.
+Report at the outermost boundary owning operational validation and failure handling. Use non-reporting primitives once their preconditions hold; internal steps report when their caller must distinguish failure or warning.
 
-Document output validity for each outcome. Non-reporting functions do not construct or propagate Results.
+Document output validity for every outcome. Non-reporting functions do not construct or propagate Results. Performance does not justify suppressing diagnostics.
 
 Result tables use the logical `0xSSCCOODD` order defined by [FDEFSPEC](https://catalystui.org/specifications/languages/fdefspec/). Dependency status and detail are retained where applicable, except as documented by the reporting operation. Undefined status codes remain reserved.

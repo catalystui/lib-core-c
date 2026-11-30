@@ -13,9 +13,17 @@ Provides native and managed-heap zero-filled memory allocation, resizing and rel
 
 Allocation extents use `CATALYST_NUINT`. Allocations have native fundamental alignment, not extended alignment; private metadata may reduce the maximum payload.
 
-Successful resizing invalidates prior aliases even if the address is unchanged. Failure preserves the original allocation and its ownership. The caller is responsible for releasing live allocations through their originating allocation family. Native `catmm_alloc`, `catmm_realloc`, and `catmm_free` use the operating system's memory facilities (Linux mappings, Mach virtual memory, or the Windows process heap). Managed `catmm_heap_alloc`, `catmm_heap_realloc`, and `catmm_heap_free` use CATMMLIB-managed storage backed by those same facilities. Never mix the two families, even when a managed request falls back to native storage. Copy, move, compare, equality, and fill work on any valid memory regions and are shared by both families.
+Successful resizing invalidates aliases even if the address is unchanged; failure preserves the original allocation and ownership.
 
-The managed heap uses independent synchronized payload size classes, lazy slot initialization, and reusable slabs. Metadata is accounted for separately from the payload class. A class retains at most one empty slab; surplus empty slabs are released synchronously. Partially occupied slabs may retain additional storage. On targets with at least four-byte addresses, payload classes up to 32 bytes use larger bounded slabs (up to 1024 slots before extent rounding) to reduce mapping churn during allocation bursts; other classes retain the smaller slot limit. This trades a larger retained empty slab for fewer native allocation and release operations. On targets with at least four-byte addresses, backing extents are bounded between 4 KiB and 512 KiB and payloads up to 64 KiB can be pooled. Two-byte address targets use smaller bounds. Requests larger than the largest class bypass pooling. Darwin direct resizing reuses equal page extents, releases trailing pages on shrink, and attempts to extend into unoccupied adjacent pages on growth before allocating and copying. Managed resizing retains the backing capacity when the new payload fits and remains at least half the nominal capacity (the smallest class can be retained in full). Growth always zero-fills newly exposed bytes. Larger reductions may move the allocation to a smaller class. Exact classes, extents, and retention are implementation details and native page rounding may increase actual mapped storage. Targets without a supported atomic or address representation use the native backend through the heap family. Distinct allocations can be operated on concurrently; operations on the same allocation require external synchronization. Library teardown requires quiescent callers and releases cached empty slabs on a best-effort basis.
+Release allocations through their originating family: native (`catmm_alloc`, `catmm_realloc`, `catmm_free`) uses Linux mappings, Mach virtual memory, or the Windows process heap; managed (`catmm_heap_alloc`, `catmm_heap_realloc`, `catmm_heap_free`) uses CATMMLIB storage backed by those facilities. Never mix families, including native fallback. Byte operations work on any valid memory regions.
+
+The managed heap uses synchronized payload size classes, lazily initialized slots, and reusable slabs. Metadata is separate from payloads. Each class retains at most one empty slab; surplus empty slabs are released synchronously, while partially occupied slabs may retain storage.
+
+With at least four-byte addresses, slabs range from 4 KiB to 512 KiB and pooled payloads reach 64 KiB. Classes up to 32 bytes allow up to 1024 slots before extent rounding; other classes use a smaller limit. Two-byte addresses use smaller bounds. Larger requests bypass pooling; unsupported atomic or address representations use the native backend through the heap family. Exact classes and extents are implementation details; page rounding may increase mapped storage.
+
+Managed resize retains backing capacity when the payload fits and occupies at least half the nominal capacity (the smallest class may be retained in full). Larger reductions may move to a smaller class. Growth zero-fills newly exposed bytes. Darwin direct resize reuses equal page extents, releases trailing pages on shrink, and attempts adjacent growth before allocating and copying.
+
+Distinct allocations may be operated on concurrently; synchronize operations on the same allocation externally. Teardown requires quiescent callers and releases cached empty slabs on a best-effort basis.
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
@@ -340,7 +348,7 @@ Copy bytes without allocation. Identical addresses and zero size are no-ops; oth
 void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST_NUINT size);
 ```
 
-Move bytes as if through temporary storage, including overlapping extents. Identical addresses and zero size are no-ops. Supported targets use flat byte addresses; when direction must be determined, the implementation compares integer addresses without ordering unrelated pointers. Fixed-size overlap-safe transfers may avoid that comparison by capturing source bytes before writing them. No alignment beyond byte alignment is required.
+Move bytes as if through temporary storage, including overlap. Identical addresses and zero size are no-ops. No alignment beyond byte alignment is required. On flat-address targets, direction may be determined using integer addresses; fixed-size transfers may instead capture source bytes before writing.
 
 **Parameters:**
 
