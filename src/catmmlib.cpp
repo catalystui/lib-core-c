@@ -799,6 +799,46 @@ CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2,
     return (SBYTE) 0;
 }
 
+CATALYST_BOOL catmm_equals(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size) {
+    if (memory1 == memory2 || size == 0) return TRUE;
+    const BYTE* first = (const BYTE*) memory1;
+    const BYTE* second = (const BYTE*) memory2;
+#if CATMMLIB_BLOCK_COPY && (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT || CATALYST_SUPPORTS_16BIT)
+    #if CATALYST_SUPPORTS_64BIT
+    typedef ULONG CATMMLIB_EQUAL_WORD;
+    #elif CATALYST_SUPPORTS_32BIT
+    typedef UINT CATMMLIB_EQUAL_WORD;
+    #else
+    typedef USHORT CATMMLIB_EQUAL_WORD;
+    #endif
+    const BYTE width = (BYTE) sizeof(CATMMLIB_EQUAL_WORD);
+    const BYTE block = (BYTE) (width * (BYTE) 4);
+    while (size >= (NUINT) block) {
+        CATMMLIB_EQUAL_WORD a[4], b[4];
+        __builtin_memcpy(a, first, sizeof(a));
+        __builtin_memcpy(b, second, sizeof(b));
+        if (((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3])) != 0) return FALSE;
+        first += block;
+        second += block;
+        size = (NUINT) (size - block);
+    }
+    while (size >= (NUINT) width) {
+        CATMMLIB_EQUAL_WORD a, b;
+        __builtin_memcpy(&a, first, sizeof(a));
+        __builtin_memcpy(&b, second, sizeof(b));
+        if (a != b) return FALSE;
+        first += width;
+        second += width;
+        size = (NUINT) (size - width);
+    }
+#endif
+    while (size != 0) {
+        if (*first++ != *second++) return FALSE;
+        --size;
+    }
+    return TRUE;
+}
+
 void catmm_fill(CATMMLIB_POINTERW memory, CATMMLIB_WORD value, CATALYST_NUINT size) {
     BYTE* output = (BYTE*) memory;
 #if CATMMLIB_BLOCK_COPY

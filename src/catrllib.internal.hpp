@@ -199,7 +199,7 @@ static inline NUINT catrl_find(POINTER data, NUINT count, NUINT size, POINTER el
     }
 #endif
     while (index < count) {
-        if (current[0] == first && catmm_compare(current + 1, target + 1, (NUINT) (size - (NUINT) 1)) == 0) return index;
+        if (current[0] == first && catmm_equals(current + 1, target + 1, (NUINT) (size - (NUINT) 1))) return index;
         current += size;
         ++index;
     }

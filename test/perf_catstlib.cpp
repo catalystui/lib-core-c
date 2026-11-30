@@ -213,42 +213,62 @@ static int native_ends(const NativeString* s, const NativeString* needle) {
 enum Work {
     ALLOC_FREE, GROW_SHRINK, ASSIGN, APPEND_REMOVE, APPEND_CP_REMOVE,
     INSERT_REMOVE, SET_RESTORE, CLEAR_ASSIGN, DATA, SIZE, LENGTH, CAPACITY,
-    EMPTY, GET, COMPARE, EQUALS, CONTAINS, FIND, STARTS, ENDS, WORK_COUNT
+    EMPTY, GET, COMPARE, EQUALS, CONTAINS, FIND, STARTS, ENDS,
+    SET_EQUAL_WIDTH, SET_RUNTIME, APPEND_BATCH, WORK_COUNT
 };
 
 static const char* const labels[] = {
     "alloc/free (lazy)", "expand/shrink", "assign", "append/remove",
     "append scalar/remove", "insert/remove", "set/restore", "clear/assign",
     "data", "size", "length", "capacity", "empty", "get scalar",
-    "compare", "equals", "contains", "find", "starts with", "ends with"
+    "compare", "equals", "contains", "find", "starts with", "ends with",
+    "set same width/restore", "set runtime/restore", "append x16/clear"
 };
+
+#if TARGET_SIZEOF_ADDRESS >= 4
+enum { PERF_TEXT_EXTENT = 257 };
+#elif TARGET_SIZEOF_ADDRESS >= 2
+enum { PERF_TEXT_EXTENT = 129 };
+#else
+enum { PERF_TEXT_EXTENT = 65 };
+#endif
 
 struct Fixture {
     Work work;
-    BYTE bytes;
+    NUINT bytes;
     BOOL mixed;
     BOOL miss;
-    BYTE text[65];
-    BYTE needle[65];
+    const char* variant;
+    BYTE text[PERF_TEXT_EXTENT];
+    BYTE needle[PERF_TEXT_EXTENT];
     NUINT scalars;
     NUINT reserve;
 };
 
-static void make_fixture(Fixture* f, Work work, BYTE bytes, BOOL mixed, BOOL miss) {
+static void make_fixture(Fixture* f, Work work, NUINT bytes, BOOL mixed, BOOL miss) {
     f->work = work;
     f->bytes = bytes;
     f->mixed = mixed;
     f->miss = miss;
-    f->reserve = (NUINT) (bytes + (BYTE) 8);
+    f->variant = miss ? "miss" : "base";
+    f->reserve = (NUINT) (bytes + (NUINT) 8);
+    if (work == APPEND_BATCH) {
+        f->bytes = 0;
+        f->scalars = 0;
+        f->reserve = 16;
+        f->text[0] = 0;
+        f->needle[0] = 0;
+        return;
+    }
     const BYTE units[] = { 0x61, 0xC3, 0xA9, 0xE2, 0x82, 0xAC, 0x62, 0x63 };
-    for (BYTE i = 0; i < bytes; ++i) f->text[i] = mixed ? units[i % (BYTE) 8] : (BYTE) (0x61 + i % (BYTE) 3);
+    for (NUINT i = 0; i < bytes; ++i) f->text[i] = mixed ? units[i % (BYTE) 8] : (BYTE) (0x61 + i % (BYTE) 3);
     f->text[bytes - 1] = 0x7A;
     f->text[bytes] = 0;
-    f->scalars = mixed ? (NUINT) ((bytes / (BYTE) 8) * (BYTE) 5) : (NUINT) bytes;
+    f->scalars = mixed ? (NUINT) ((bytes / (NUINT) 8) * (NUINT) 5) : (NUINT) bytes;
     f->needle[0] = miss ? (BYTE) 0x71 : (BYTE) 0x7A;
     f->needle[1] = 0;
     if (work == COMPARE || work == EQUALS) {
-        for (BYTE i = 0; i <= bytes; ++i) f->needle[i] = f->text[i];
+        for (NUINT i = 0; i <= bytes; ++i) f->needle[i] = f->text[i];
         if (miss) f->needle[bytes - 1] = 0x71;
     } else if (work == STARTS) {
         f->needle[0] = miss ? (BYTE) 0x71 : f->text[0];
@@ -269,8 +289,8 @@ static BYTE scalar_low(CATALYST_CODEPOINT cp) {
 
 // Each timed dispatch is indirect on both paths, including read-only work,
 // so a compiler cannot hoist an invariant native call out of the loop.
-struct NativeTrial { NativeString* s; NativeString* needle; const Fixture* f; };
-struct CatalystTrial { STRING* s; STRING* needle; const Fixture* f; };
+struct NativeTrial { NativeString* s; NativeString* needle; const Fixture* f; BYTE turn; };
+struct CatalystTrial { STRING* s; STRING* needle; const Fixture* f; BYTE turn; };
 static NativeString* volatile native_escape = 0;
 static STRING* volatile catalyst_escape = 0;
 
@@ -322,6 +342,25 @@ static BOOL native_step(NativeTrial* t, BYTE* out) {
             native_clear(s);
             *out = native_data(s)[0];
             if (!native_assign(s, p)) return FALSE;
+            break;
+        case SET_EQUAL_WIDTH:
+            if (!native_set(s, 0, 0x62UL)) return FALSE;
+            *out = native_data(s)[0];
+            if (!native_set(s, 0, 0x61UL)) return FALSE;
+            break;
+        case SET_RUNTIME: {
+            const unsigned long values[] = { 0x62UL, 0xE9UL, 0x20ACUL, 0x1F30EUL };
+            unsigned long scalar = values[t->turn];
+            t->turn = (BYTE) ((t->turn + (BYTE) 1) & (BYTE) 3);
+            if (!native_set(s, 0, scalar)) return FALSE;
+            *out = native_data(s)[0];
+            if (!native_set(s, 0, 0x61UL)) return FALSE;
+            break;
+        }
+        case APPEND_BATCH:
+            for (BYTE i = 0; i < 16; ++i) if (!native_append(s, (const unsigned char*) "x")) return FALSE;
+            *out = native_data(s)[15];
+            native_clear(s);
             break;
         case DATA: *out = native_data(s)[f->bytes - 1]; break;
         case SIZE: *out = (BYTE) s->size; break;
@@ -399,6 +438,25 @@ static BOOL catalyst_step(CatalystTrial* t, BYTE* out) {
             *out = string_data(s)[0];
             if (!succeeded(string_assign(s, f->text))) return FALSE;
             break;
+        case SET_EQUAL_WIDTH:
+            if (!succeeded(string_set(s, 0, CODEPOINT(0, 0, 0, 0x62)))) return FALSE;
+            *out = string_data(s)[0];
+            if (!succeeded(string_set(s, 0, CODEPOINT(0, 0, 0, 0x61)))) return FALSE;
+            break;
+        case SET_RUNTIME: {
+            const CODEPOINT values[] = { CODEPOINT(0, 0, 0, 0x62), CODEPOINT(0, 0, 0, 0xE9), CODEPOINT(0, 0, 0x20, 0xAC), CODEPOINT(0, 1, 0xF3, 0x0E) };
+            CODEPOINT scalar = values[t->turn];
+            t->turn = (BYTE) ((t->turn + (BYTE) 1) & (BYTE) 3);
+            if (!succeeded(string_set(s, 0, scalar))) return FALSE;
+            *out = string_data(s)[0];
+            if (!succeeded(string_set(s, 0, CODEPOINT(0, 0, 0, 0x61)))) return FALSE;
+            break;
+        }
+        case APPEND_BATCH:
+            for (BYTE i = 0; i < 16; ++i) if (!succeeded(string_append(s, (UTF8) "x"))) return FALSE;
+            *out = string_data(s)[15];
+            string_clear(s);
+            break;
         case DATA: *out = string_data(s)[f->bytes - 1]; break;
         case SIZE: *out = (BYTE) string_size(s); break;
         case LENGTH: *out = (BYTE) string_length(s); break;
@@ -449,7 +507,7 @@ static Measurement measure_steps(Trial* trial, BOOL (*step)(Trial*, BYTE*), unsi
 }
 
 static Measurement measure_native(const Fixture* f, unsigned long calls, unsigned long* ticks, BYTE* digest) {
-    NativeTrial t = { 0, 0, f };
+    NativeTrial t = { 0, 0, f, 0 };
     Measurement m = MEASURE_FAIL;
     if (native_alloc(&t.s) && native_alloc(&t.needle) && native_expand(t.s, f->reserve) &&
         native_assign(t.s, f->text) && native_assign(t.needle, f->needle)) {
@@ -463,13 +521,13 @@ static Measurement measure_native(const Fixture* f, unsigned long calls, unsigne
 }
 
 static Measurement measure_catalyst(const Fixture* f, unsigned long calls, unsigned long* ticks, BYTE* digest) {
-    CatalystTrial t = { 0, 0, f };
+    CatalystTrial t = { 0, 0, f, 0 };
     Measurement m = MEASURE_FAIL;
     if (succeeded(string_alloc(&t.s)) && succeeded(string_alloc(&t.needle)) && succeeded(string_expand(t.s, f->reserve)) &&
         succeeded(string_assign(t.s, f->text)) && succeeded(string_assign(t.needle, f->needle))) {
         m = measure_steps(&t, catalyst_step, calls, ticks, digest);
         if (string_size(t.s) != f->bytes || string_capacity(t.s) != f->reserve || string_length(t.s) != f->scalars) m = MEASURE_FAIL;
-        else for (BYTE i = 0; i <= f->bytes; ++i) if (string_data(t.s)[i] != f->text[i]) m = MEASURE_FAIL;
+        else for (NUINT i = 0; i <= f->bytes; ++i) if (string_data(t.s)[i] != f->text[i]) m = MEASURE_FAIL;
     }
     if (t.needle && !succeeded(string_free(&t.needle))) m = MEASURE_FAIL;
     if (t.s && !succeeded(string_free(&t.s))) m = MEASURE_FAIL;
@@ -520,7 +578,7 @@ static void benchmark(const Fixture* f, Summary* summary) {
     }
     unsigned long ns[3], cs[3];
     for (BYTE i = 0; i < 3 && m == MEASURE_OK; ++i) m = paired(f, calls, &ns[i], &cs[i], i == 1 ? TRUE : FALSE);
-    std::printf("  %-22s %3u %-5s %-5s ", labels[f->work], (unsigned int) f->bytes, f->mixed ? "UTF8" : "ASCII", f->miss ? "miss" : "base");
+    std::printf("  %-22s %3lu %-5s %-8s ", labels[f->work], (unsigned long) f->bytes, f->mixed ? "UTF8" : "ASCII", f->variant);
     if (m != MEASURE_OK) {
         std::printf("%s\n", m == MEASURE_FAIL ? "FAIL: operation or verification" : "Timing unavailable");
         if (m == MEASURE_FAIL) ++summary->failed;
@@ -556,10 +614,10 @@ int main() {
     std::printf("Median of three paired samples, nanoseconds per call or named cycle; %lu ticks/second.\n", (unsigned long) CLOCKS_PER_SEC);
     std::printf("Fixtures and final verification are untimed; both timed paths include indirect dispatch and observable results.\n");
     std::printf("Positive difference means Catalyst is slower; short samples are not classified.\n\n");
-    std::printf("  %-22s %3s %-5s %-5s %12s %12s %10s  %s\n", "Workload", "B", "Input", "Case", "Native C", "Catalyst", "Difference", "Assessment");
+    std::printf("  %-22s %3s %-5s %-8s %12s %12s %10s  %s\n", "Workload", "B", "Input", "Case", "Native C", "Catalyst", "Difference", "Assessment");
     Summary summary = { 0, 0, 0, 0, 0, 0, 0 };
     const BYTE sizes[] = { 8, 32, 64 };
-    for (BYTE work = 0; work < (BYTE) WORK_COUNT; ++work) {
+    for (BYTE work = 0; work <= (BYTE) ENDS; ++work) {
         for (BYTE i = 0; i < (BYTE) sizeof(sizes); ++i) {
             for (BYTE mixed = 0; mixed < 2; ++mixed) {
                 if (work == ALLOC_FREE && (i != 0 || mixed != 0)) continue;
@@ -575,9 +633,66 @@ int main() {
     }
     std::printf("\nFaster: %lu; Comparable: %lu; Slower: %lu (%lu review); Short: %lu; Unavailable: %lu; Failed: %lu\n",
         summary.faster, summary.comparable, summary.slower, summary.review, summary.shortSamples, summary.unavailable, summary.failed);
-    if (summary.failed) return 1;
+
+    // Preserve the original 151 cases and report additional workloads separately.
+    std::printf("\nSupplemental cases (append batch is a 16-append cycle with one clear).\n");
+    Summary extra = { 0, 0, 0, 0, 0, 0, 0 };
+    Fixture f;
+    make_fixture(&f, APPEND_BATCH, 0, FALSE, FALSE);
+    benchmark(&f, &extra);
+    const NUINT extraSizes[] = { 8, 32, 64,
+#if TARGET_SIZEOF_ADDRESS >= 2
+        128,
+#endif
+#if TARGET_SIZEOF_ADDRESS >= 4
+        256,
+#endif
+    };
+    for (BYTE i = 0; i < (BYTE) (sizeof(extraSizes) / sizeof(extraSizes[0])); ++i) {
+        NUINT bytes = extraSizes[i];
+        for (BYTE mixed = 0; mixed < 2; ++mixed) {
+            BOOL utf8 = mixed ? TRUE : FALSE;
+            make_fixture(&f, SET_EQUAL_WIDTH, bytes, utf8, FALSE);
+            benchmark(&f, &extra);
+            make_fixture(&f, SET_RUNTIME, bytes, utf8, FALSE);
+            benchmark(&f, &extra);
+            for (BYTE work = (BYTE) COMPARE; work <= (BYTE) EQUALS; ++work) {
+                make_fixture(&f, (Work) work, bytes, utf8, FALSE);
+                f.needle[0] = 0x71;
+                f.variant = "first";
+                benchmark(&f, &extra);
+                make_fixture(&f, (Work) work, bytes, utf8, FALSE);
+                // Every eight-byte group begins with ASCII, so this stays valid UTF-8.
+                f.needle[(NUINT) ((bytes / (NUINT) 16) * (NUINT) 8)] = 0x71;
+                f.variant = "middle";
+                benchmark(&f, &extra);
+            }
+            for (BYTE work = (BYTE) CONTAINS; work <= (BYTE) ENDS; ++work) {
+                make_fixture(&f, (Work) work, bytes, utf8, FALSE);
+                // A whole eight-byte group is valid, including mixed UTF-8.
+                NUINT offset = work == STARTS ? (NUINT) 0 : (NUINT) (bytes - (NUINT) 8);
+                for (BYTE j = 0; j < 8; ++j) f.needle[j] = f.text[offset + j];
+                f.needle[8] = 0;
+                f.variant = "8B hit";
+                benchmark(&f, &extra);
+                f.needle[0] = 0x71;
+                f.variant = "8B miss";
+                benchmark(&f, &extra);
+            }
+            if (bytes > (NUINT) 64) {
+                const Work larger[] = { ASSIGN, LENGTH, GET, COMPARE, EQUALS };
+                for (BYTE j = 0; j < (BYTE) (sizeof(larger) / sizeof(larger[0])); ++j) {
+                    make_fixture(&f, larger[j], bytes, utf8, FALSE);
+                    benchmark(&f, &extra);
+                }
+            }
+        }
+    }
+    std::printf("\nSupplemental: %lu faster; %lu comparable; %lu slower (%lu review); %lu short; %lu unavailable; %lu failed.\n",
+        extra.faster, extra.comparable, extra.slower, extra.review, extra.shortSamples, extra.unavailable, extra.failed);
+    if (summary.failed || extra.failed) return 1;
     std::printf("All CATSTLIB performance comparisons verified.\n");
-    return summary.unavailable ? 2 : 0;
+    return summary.unavailable || extra.unavailable ? 2 : 0;
 #else
     std::printf("CATSTLIB performance unavailable: standard C clock not provided.\n");
     return 2;

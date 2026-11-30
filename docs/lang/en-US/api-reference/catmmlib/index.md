@@ -1,6 +1,6 @@
 # CATMMLIB
 
-Provides native and managed-heap zero-filled memory allocation, resizing and release, and byte-level copy, move, compare, and fill operations.
+Provides native and managed-heap zero-filled memory allocation, resizing and release, and byte-level copy, move, compare, equality, and fill operations.
 
 **C Header:** `catmmlib.h`  
 **C++ Header:** `catmmlib.hpp`  
@@ -13,7 +13,7 @@ Provides native and managed-heap zero-filled memory allocation, resizing and rel
 
 Allocation extents use `CATALYST_NUINT`. Allocations have native fundamental alignment, not extended alignment; private metadata may reduce the maximum payload.
 
-Successful resizing invalidates prior aliases even if the address is unchanged. Failure preserves the original allocation and its ownership. The caller is responsible for releasing live allocations through their originating allocation family. Native `catmm_alloc`, `catmm_realloc`, and `catmm_free` use the operating system's memory facilities (Linux mappings, Mach virtual memory, or the Windows process heap). Managed `catmm_heap_alloc`, `catmm_heap_realloc`, and `catmm_heap_free` use CATMMLIB-managed storage backed by those same facilities. Never mix the two families, even when a managed request falls back to native storage. Copy, move, compare, and fill work on any valid memory regions and are shared by both families.
+Successful resizing invalidates prior aliases even if the address is unchanged. Failure preserves the original allocation and its ownership. The caller is responsible for releasing live allocations through their originating allocation family. Native `catmm_alloc`, `catmm_realloc`, and `catmm_free` use the operating system's memory facilities (Linux mappings, Mach virtual memory, or the Windows process heap). Managed `catmm_heap_alloc`, `catmm_heap_realloc`, and `catmm_heap_free` use CATMMLIB-managed storage backed by those same facilities. Never mix the two families, even when a managed request falls back to native storage. Copy, move, compare, equality, and fill work on any valid memory regions and are shared by both families.
 
 The managed heap uses independent synchronized payload size classes, lazy slot initialization, and reusable slabs. Metadata is accounted for separately from the payload class. A class retains at most one empty slab; surplus empty slabs are released synchronously. Partially occupied slabs may retain additional storage. On targets with at least four-byte addresses, payload classes up to 32 bytes use larger bounded slabs (up to 1024 slots before extent rounding) to reduce mapping churn during allocation bursts; other classes retain the smaller slot limit. This trades a larger retained empty slab for fewer native allocation and release operations. On targets with at least four-byte addresses, backing extents are bounded between 4 KiB and 512 KiB and payloads up to 64 KiB can be pooled. Two-byte address targets use smaller bounds. Requests larger than the largest class bypass pooling. Darwin direct resizing reuses equal page extents, releases trailing pages on shrink, and attempts to extend into unoccupied adjacent pages on growth before allocating and copying. Managed resizing retains the backing capacity when the new payload fits and remains at least half the nominal capacity (the smallest class can be retained in full). Growth always zero-fills newly exposed bytes. Larger reductions may move the allocation to a smaller class. Exact classes, extents, and retention are implementation details and native page rounding may increase actual mapped storage. Targets without a supported atomic or address representation use the native backend through the heap family. Distinct allocations can be operated on concurrently; operations on the same allocation require external synchronization. Library teardown requires quiescent callers and releases cached empty slabs on a best-effort basis.
 
@@ -43,6 +43,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catmm_copy](#catmm_copy) | Copy non-overlapping bytes. |
 | [catmm_move](#catmm_move) | Move possibly overlapping bytes. |
 | [catmm_compare](#catmm_compare) | Compare unsigned bytes. |
+| [catmm_equals](#catmm_equals) | Determine byte equality. |
 | [catmm_fill](#catmm_fill) | Fill bytes. |
 
 ## Macros
@@ -370,6 +371,26 @@ Compare unsigned bytes lexicographically. Stop at the first difference; equal ad
 **Returns:** `-1` when the first region is less, `0` when equal, `1` when greater.
 
 **See Also:** [catmm_copy](#catmm_copy)
+
+### catmm_equals
+
+```c
+CATALYST_BOOL catmm_equals(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size);
+```
+
+Determine whether both regions contain identical bytes, without establishing lexicographic order. Equal addresses or an empty extent compare equal. Regions may overlap; no alignment beyond byte alignment is required.
+
+**Parameters:**
+
+- `memory1`: Valid non-null pointer to at least size readable bytes.  
+- `memory2`: Valid non-null pointer to at least size readable bytes.  
+- `size`: Byte count; both regions must remain accessible for the operation.
+
+**C++ equivalent:** `catalyst::equals`.
+
+**Returns:** `CATALYST_TRUE` for equal regions, otherwise `CATALYST_FALSE`.
+
+**See Also:** [catmm_compare](#catmm_compare)
 
 ### catmm_fill
 

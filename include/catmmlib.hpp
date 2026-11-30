@@ -59,6 +59,10 @@ inline SBYTE compare(POINTER memory1, POINTER memory2, NUINT size) {
     return ::catmm_compare(memory1, memory2, size);
 }
 
+inline BOOL equals(POINTER memory1, POINTER memory2, NUINT size) {
+    return ::catmm_equals(memory1, memory2, size);
+}
+
 inline void fill(POINTERW memory, WORD value, NUINT size) {
     ::catmm_fill(memory, value, size);
 }

@@ -1204,7 +1204,7 @@ static NUINT catrl_hash_probe(POINTER buckets, NUINT bcapacity, POINTER data, NU
         if (entry == 0) return bucket;
         const BYTE* candidate = (const BYTE*) data + (NUINT) ((entry - (NUINT) 1) * size);
         if (candidate[0] == ((const BYTE*) key)[0] &&
-            (size == (NUINT) 1 || catmm_compare(candidate + 1, (const BYTE*) key + 1, (NUINT) (size - (NUINT) 1)) == 0)) {
+            (size == (NUINT) 1 || catmm_equals(candidate + 1, (const BYTE*) key + 1, (NUINT) (size - (NUINT) 1)))) {
             return bucket;
         }
         bucket = catrl_hash_next(bucket, bcapacity);

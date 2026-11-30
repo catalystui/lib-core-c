@@ -33,14 +33,44 @@ static NUINT catst_count(UTF8 text, NUINT size) {
     return count;
 }
 
-/* Advance across complete scalars in already validated storage. */
-static inline NUINT catst_advance(UTF8 text, NUINT offset, NUINT count) {
-    while (count != 0) {
-        BYTE first = text[offset];
-        BYTE width = first < (BYTE) 0x80u ? (BYTE) 1 : first < (BYTE) 0xE0u ? (BYTE) 2 : first < (BYTE) 0xF0u ? (BYTE) 3 : (BYTE) 4;
+/* Width is known from the leading byte of an already validated scalar. */
+static inline BYTE catst_width(BYTE first) {
+    return first < (BYTE) 0x80u ? (BYTE) 1 : first < (BYTE) 0xE0u ? (BYTE) 2 : first < (BYTE) 0xF0u ? (BYTE) 3 : (BYTE) 4;
+}
+
+/* Advance across scalar boundaries; full word loads stay inside the payload. */
+static inline NUINT catst_advance(UTF8 text, NUINT size, NUINT offset, NUINT count) {
+    if (count == 0) return offset;
+    if (count == 1) return (NUINT) (offset + catst_width(text[offset]));
+#if (defined(__GNUC__) || defined(__clang__)) && (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT)
+    #if CATALYST_SUPPORTS_64BIT
+    typedef ULONG CATST_SCAN_WORD;
+    const CATST_SCAN_WORD ones = (CATST_SCAN_WORD) (CATALYST_ULONG_MAX / (ULONG) CATALYST_BYTE_MAX);
+    #else
+    typedef UINT CATST_SCAN_WORD;
+    const CATST_SCAN_WORD ones = (CATST_SCAN_WORD) (CATALYST_UINT_MAX / (UINT) CATALYST_BYTE_MAX);
+    #endif
+    const BYTE width = (BYTE) sizeof(CATST_SCAN_WORD);
+    const CATST_SCAN_WORD high = (CATST_SCAN_WORD) (ones << 7);
+    while (count >= (NUINT) width && (NUINT) (size - offset) >= (NUINT) width) {
+        CATST_SCAN_WORD word;
+        __builtin_memcpy(&word, text + offset, sizeof(word));
+        /* Bit 7 is set only in continuation lanes (10xxxxxx). */
+        CATST_SCAN_WORD continuation = (CATST_SCAN_WORD) ((word & ~(word << 1)) & high);
+        CATST_SCAN_WORD lanes = (CATST_SCAN_WORD) (continuation >> 7);
+        BYTE continuations = (BYTE) ((CATST_SCAN_WORD) (lanes * ones) >> ((width - (BYTE) 1) * (BYTE) 8));
+        count = (NUINT) (count - (NUINT) (width - continuations));
         offset = (NUINT) (offset + width);
-        --count;
     }
+#else
+    (void) size;
+#endif
+    /* A block can end inside a scalar; count starts, then reach its end. */
+    while (count != 0) {
+        if ((text[offset] & (BYTE) 0xC0u) != (BYTE) 0x80u) --count;
+        ++offset;
+    }
+    while ((text[offset] & (BYTE) 0xC0u) == (BYTE) 0x80u) ++offset;
     return offset;
 }
 
@@ -80,10 +110,12 @@ static inline RESULT catst_grow(STRING* string, NUINT capacity, CONTEXT_CODE con
 
 /* Copy a known nonempty, non-overlapping payload into sufficient storage. */
 static inline void catst_copy(UTF8W destination, UTF8 text, NUINT size) {
-    if (size == 1) {
-        *destination = *text;
-    } else {
-        catmm_copy(destination, text, size);
+    switch (size) {
+        case 4: destination[3] = text[3]; /* fall through */
+        case 3: destination[2] = text[2]; /* fall through */
+        case 2: destination[1] = text[1]; /* fall through */
+        case 1: destination[0] = text[0]; break;
+        default: catmm_copy(destination, text, size); break;
     }
 }
 
@@ -124,14 +156,16 @@ static inline RESULT catst_append_bytes(STRING* string, UTF8 text, NUINT added, 
 
 /* Replace unequal-width validated ranges in nonempty storage, preserving text on failure. */
 static inline RESULT catst_replace(STRING* string, NUINT offset, NUINT removed, UTF8 text, NUINT added, CONTEXT_CODE context, OPERATION_CODE operation) {
-    NUINT remaining = (NUINT) (catst_size(string) - removed);
-    if (added > (NUINT) (CATALYST_NUINT_MAX - (NUINT) 1 - remaining)) {
-        return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, operation, 0);
-    }
-    NUINT size = (NUINT) (remaining + added);
-    if (size >= string->data.capacity) {
-        RESULT grown = catst_grow(string, size, context, operation);
-        if (!status_code_is_success(grown.status)) return grown;
+    if (added > removed) {
+        NUINT remaining = (NUINT) (catst_size(string) - removed);
+        if (added > (NUINT) (CATALYST_NUINT_MAX - (NUINT) 1 - remaining)) {
+            return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, operation, 0);
+        }
+        NUINT size = (NUINT) (remaining + added);
+        if (size >= string->data.capacity) {
+            RESULT grown = catst_grow(string, size, context, operation);
+            if (!status_code_is_success(grown.status)) return grown;
+        }
     }
     catst_replace_bytes(string, offset, removed, text, added);
     return RESULT(STATUS_CODE_SUCCESS, context, operation, 0);
@@ -141,7 +175,7 @@ static inline RESULT catst_replace(STRING* string, NUINT offset, NUINT removed, 
 static inline BOOL catst_equal_bytes(UTF8 first, UTF8 second, NUINT size) {
     if (size == 0) return TRUE;
     if (size == 1) return *first == *second ? TRUE : FALSE;
-    return catmm_compare(first, second, size) == 0 ? TRUE : FALSE;
+    return catmm_equals(first, second, size);
 }
 
 /* Find an exact UTF-8 byte sequence without decoding or allocating. */
@@ -270,12 +304,11 @@ CATALYST_RESULT catst_string_append(CATSTLIB_STRING* string, CATALYST_UTF8 text)
 }
 
 CATALYST_RESULT catst_string_append_codepoint(CATSTLIB_STRING* string, CATALYST_CODEPOINT codepoint) {
-    UTF8_CODE_UNIT text[4];
-    NUINT size;
-    RESULT encoded = catte_utf8_encode(codepoint, text, &size);
-    if (!status_code_is_success(encoded.status)) {
-        return RESULT(encoded.status, 0x0C, 0x01, encoded.status == STATUS_CODE_ERROR_INVALID_ARGUMENT ? (BYTE) 1 : encoded.detail);
+    if (catte_utf8_scalar_error(codepoint) != 0) {
+        return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x0C, 0x01, 1);
     }
+    UTF8_CODE_UNIT text[4];
+    BYTE size = encode_utf8_scalar(codepoint, text);
     if (text[0] == 0) {
         return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x0C, 0x02, 1);
     }
@@ -287,7 +320,7 @@ CATALYST_RESULT catst_string_insert(CATSTLIB_STRING* string, CATALYST_NUINT inde
     RESULT measured = catst_measure(text, &size, 0x0D);
     if (!status_code_is_success(measured.status)) return measured;
     if (size == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x0D, 0x02, 0);
-    NUINT offset = catst_advance(catst_data(string), 0, index);
+    NUINT offset = catst_advance(catst_data(string), catst_size(string), 0, index);
     if (offset == catst_size(string)) return catst_append_bytes(string, text, size, 0x0D, 0x02);
     return catst_replace(string, offset, 0, text, size, 0x0D, 0x02);
 }
@@ -295,14 +328,14 @@ CATALYST_RESULT catst_string_insert(CATSTLIB_STRING* string, CATALYST_NUINT inde
 void catst_string_remove(CATSTLIB_STRING* string, CATALYST_NUINT index, CATALYST_NUINT length) {
     if (length == 0) return;
     UTF8 data = catst_data(string);
-    NUINT offset = catst_advance(data, 0, index);
-    NUINT end = catst_advance(data, offset, length);
+    NUINT offset = catst_advance(data, catst_size(string), 0, index);
+    NUINT end = catst_advance(data, catst_size(string), offset, length);
     catst_replace_bytes(string, offset, (NUINT) (end - offset), 0, 0);
 }
 
 CATALYST_CODEPOINT catst_string_get(const CATSTLIB_STRING* string, CATALYST_NUINT index) {
     UTF8 data = catst_data(string);
-    NUINT offset = catst_advance(data, 0, index);
+    NUINT offset = catst_advance(data, catst_size(string), 0, index);
     if (data[offset] < (BYTE) 0x80u) return CODEPOINT(0, 0, 0, data[offset]);
     CATALYST_CODEPOINT codepoint;
     NUINT consumed;
@@ -312,19 +345,17 @@ CATALYST_CODEPOINT catst_string_get(const CATSTLIB_STRING* string, CATALYST_NUIN
 }
 
 CATALYST_RESULT catst_string_set(CATSTLIB_STRING* string, CATALYST_NUINT index, CATALYST_CODEPOINT codepoint) {
-    UTF8_CODE_UNIT text[4];
-    NUINT size;
-    RESULT encoded = catte_utf8_encode(codepoint, text, &size);
-    if (!status_code_is_success(encoded.status)) {
-        return RESULT(encoded.status, 0x10, 0x01, encoded.status == STATUS_CODE_ERROR_INVALID_ARGUMENT ? (BYTE) 2 : encoded.detail);
+    if (catte_utf8_scalar_error(codepoint) != 0) {
+        return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x10, 0x01, 2);
     }
+    UTF8_CODE_UNIT text[4];
+    BYTE size = encode_utf8_scalar(codepoint, text);
     if (text[0] == 0) {
         return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x10, 0x02, 2);
     }
     UTF8 data = catst_data(string);
-    NUINT offset = catst_advance(data, 0, index);
-    NUINT end = catst_advance(data, offset, 1);
-    NUINT removed = (NUINT) (end - offset);
+    NUINT offset = catst_advance(data, catst_size(string), 0, index);
+    BYTE removed = catst_width(data[offset]);
     if (removed == size) {
         catst_copy((UTF8W) string->data.data + offset, text, size);
         return RESULT(STATUS_CODE_SUCCESS, 0x10, 0x03, 0);

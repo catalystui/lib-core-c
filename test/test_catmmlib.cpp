@@ -354,7 +354,7 @@ static int test_memory(BOOL managed) {
     // Compare: byte ordering, unaligned buffers, chunks, and tails
     // ------------------------------------------------------------
     {
-        NUINT sizes[] = { 0, 1, 2, 3, 7, 8, 9, 15, 16, 17, 24, 31, 32, 33, 127 };
+        NUINT sizes[] = { 0, 1, 2, 3, 7, 8, 9, 15, 16, 17, 24, 31, 32, 33, 63, 64, 65, 127 };
         for (NUINT test = 0; test < (NUINT) (sizeof(sizes) / sizeof(sizes[0])); ++test) {
             BYTE first[132];
             BYTE second[132];
@@ -364,11 +364,13 @@ static int test_memory(BOOL managed) {
             }
             if (sizes[test] == 0) first[1] = 0x7F;
             if (catmm_compare(first + 1, second + 2, sizes[test]) != 0 ||
-                catmm_compare(first + 1, first + 1, sizes[test]) != 0) {
-                std::printf("FAIL: catmm_compare equal/empty/identical, size %lu\n", (unsigned long) sizes[test]);
+                catmm_compare(first + 1, first + 1, sizes[test]) != 0 ||
+                !catmm_equals(first + 1, second + 2, sizes[test]) ||
+                !catalyst::equals(first + 1, first + 1, sizes[test])) {
+                std::printf("FAIL: compare/equals equal/empty/identical, size %lu\n", (unsigned long) sizes[test]);
                 ++failed;
             } else {
-                std::printf("PASS: catmm_compare equal/empty/identical, size %lu\n", (unsigned long) sizes[test]);
+                std::printf("PASS: compare/equals equal/empty/identical, size %lu\n", (unsigned long) sizes[test]);
             }
             if (sizes[test] == 0) continue;
             for (NUINT difference = 0; difference < sizes[test]; ++difference) {
@@ -383,11 +385,13 @@ static int test_memory(BOOL managed) {
                     second[3 + difference] = 0;
                 }
                 if (catmm_compare(first + 1, second + 2, sizes[test]) != (SBYTE) -1 ||
-                    catmm_compare(second + 2, first + 1, sizes[test]) != (SBYTE) 1) {
-                    std::printf("FAIL: catmm_compare size %lu difference %lu, both orders\n", (unsigned long) sizes[test], (unsigned long) difference);
+                    catmm_compare(second + 2, first + 1, sizes[test]) != (SBYTE) 1 ||
+                    catmm_equals(first + 1, second + 2, sizes[test]) ||
+                    catalyst::equals(second + 2, first + 1, sizes[test])) {
+                    std::printf("FAIL: compare/equals size %lu difference %lu, both orders\n", (unsigned long) sizes[test], (unsigned long) difference);
                     ++failed;
                 } else {
-                    std::printf("PASS: catmm_compare size %lu difference %lu, both orders\n", (unsigned long) sizes[test], (unsigned long) difference);
+                    std::printf("PASS: compare/equals size %lu difference %lu, both orders\n", (unsigned long) sizes[test], (unsigned long) difference);
                 }
             }
         }

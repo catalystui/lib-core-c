@@ -171,6 +171,50 @@ static BOOL test_boundaries(STRING* s, STRING*) {
     return TRUE;
 }
 
+static BOOL test_block_indexing(STRING* s, STRING* other) {
+    const UTF8_CODE_UNIT units[][5] = {
+        { 0x61, 0 }, { 0xC3, 0xA9, 0 }, { 0xE2, 0x82, 0xAC, 0 }, { 0xF0, 0x9F, 0x8C, 0x8E, 0 }
+    };
+    const CODEPOINT scalars[] = { CODEPOINT(0, 0, 0, 0x61), CODEPOINT(0, 0, 0, 0xE9), CODEPOINT(0, 0, 0x20, 0xAC), CODEPOINT(0, 1, 0xF3, 0x0E) };
+    BYTE expected[81];
+    BYTE offsets[33];
+    BYTE kinds[32];
+    BYTE bytes = 0;
+    for (BYTE i = 0; i < 32; ++i) {
+        BYTE kind = (BYTE) ((i + i / (BYTE) 4) % (BYTE) 4);
+        kinds[i] = kind;
+        offsets[i] = bytes;
+        for (BYTE j = 0; j <= kind; ++j) expected[bytes++] = units[kind][j];
+    }
+    offsets[32] = bytes;
+    expected[bytes] = 0;
+    EXPECT(matches(string_assign(s, expected), STATUS_CODE_SUCCESS, 0x0A, 0x02));
+    EXPECT(matches(string_assign(other, expected), STATUS_CODE_SUCCESS, 0x0A, 0x02));
+    for (BYTE i = 0; i < 32; ++i) {
+        BYTE kind = kinds[i];
+        EXPECT(scalar_matches(string_get(s, i), scalars[kind]));
+        EXPECT(matches(string_set(s, i, scalars[kind]), STATUS_CODE_SUCCESS, 0x10, 0x03));
+        EXPECT(string_equals(s, other));
+        EXPECT(matches(string_insert(s, i, units[kind]), STATUS_CODE_SUCCESS, 0x0D, 0x02));
+        EXPECT(scalar_matches(string_get(s, i), scalars[kind]));
+        string_remove(s, i, 1);
+        EXPECT(string_equals(s, other));
+        EXPECT(string_size(s) == bytes);
+    }
+    for (BYTE i = 0; i <= 32; ++i) {
+        EXPECT(matches(string_assign(s, expected), STATUS_CODE_SUCCESS, 0x0A, 0x02));
+        string_remove(s, i, (NUINT) (32 - i));
+        EXPECT(string_size(s) == offsets[i] && string_length(s) == i);
+        for (BYTE j = 0; j < offsets[i]; ++j) EXPECT(string_data(s)[j] == expected[j]);
+        EXPECT(string_data(s)[offsets[i]] == 0);
+    }
+    EXPECT(matches(string_assign(s, expected), STATUS_CODE_SUCCESS, 0x0A, 0x02));
+    EXPECT(matches(string_assign(other, units[3]), STATUS_CODE_SUCCESS, 0x0A, 0x02));
+    NUINT index = 99;
+    EXPECT(string_contains(s, other) && string_find(s, other, &index) && index == 3);
+    return TRUE;
+}
+
 typedef BOOL (*Test)(STRING*, STRING*);
 
 static BOOL run_test(const char* name, Test test) {
@@ -193,6 +237,7 @@ int main() {
     if (!run_test("malformed input, invalid scalars and failure preservation", test_failures)) ++failed;
     if (!run_test("exact comparison, prefixes, suffixes and search", test_comparison)) ++failed;
     if (!run_test("Unicode scalar boundaries", test_boundaries)) ++failed;
+    if (!run_test("block indexing, same-width replacement and multibyte search", test_block_indexing)) ++failed;
     if (failed != 0) {
         std::printf("\n%d CATSTLIB test group(s) failed.\n", failed);
         return 1;

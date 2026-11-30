@@ -93,6 +93,9 @@ CATMMLIB_API void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER sou
 /** Compare valid, non-null regions as unsigned bytes; return -1, 0, or 1 (empty regions compare equal). */
 CATMMLIB_API CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size);
 
+/** Determine whether valid, non-null regions contain identical bytes. */
+CATMMLIB_API CATALYST_BOOL catmm_equals(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size);
+
 /** Fill a valid, non-null memory region with the specified word; zero size is a no-op. */
 CATMMLIB_API void catmm_fill(CATMMLIB_POINTERW memory, CATMMLIB_WORD value, CATALYST_NUINT size);
 

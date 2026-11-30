@@ -195,6 +195,8 @@ static void native_compare(MemoryData* d) {
     d->result = result < 0 ? -1 : result > 0 ? 1 : 0;
 }
 static void compare_compare(MemoryData* d) { d->result = catalyst::compare(d->first, d->second, d->size); }
+static void native_equals(MemoryData* d) { d->result = ::memcmp(d->first, d->second, (size_t) d->size) == 0 ? (SBYTE) 1 : (SBYTE) 0; }
+static void compare_equals(MemoryData* d) { d->result = (SBYTE) catalyst::equals(d->first, d->second, d->size); }
 static void native_fill(MemoryData* d) { ::memset(d->first, 0xA5, (size_t) d->size); }
 static void compare_fill(MemoryData* d) { catalyst::fill(d->first, 0xA5, d->size); }
 static void native_zero(MemoryData* d) { ::memset(d->first, 0, (size_t) d->size); }
@@ -202,7 +204,7 @@ static void compare_zero(MemoryData* d) { catalyst::fill(d->first, 0, d->size); 
 
 enum MemoryKind {
     COPY, COPY_UNALIGNED, MOVE_SEPARATE, MOVE_RIGHT, MOVE_LEFT,
-    COMPARE_EQUAL, COMPARE_FIRST, COMPARE_LAST, FILL, ZERO
+    COMPARE_EQUAL, COMPARE_FIRST, COMPARE_LAST, FILL, ZERO, EQUALS_EQUAL, EQUALS_FIRST, EQUALS_LAST
 };
 
 struct MemoryBenchmark {
@@ -223,7 +225,10 @@ static const MemoryBenchmark memoryBenchmarks[] = {
     { "catmm_compare", "first differs", COMPARE_FIRST, native_compare, compare_compare },
     { "catmm_compare", "last differs", COMPARE_LAST, native_compare, compare_compare },
     { "catmm_fill", "nonzero", FILL, native_fill, compare_fill },
-    { "catmm_fill", "zero", ZERO, native_zero, compare_zero }
+    { "catmm_fill", "zero", ZERO, native_zero, compare_zero },
+    { "catmm_equals", "equal", EQUALS_EQUAL, native_equals, compare_equals },
+    { "catmm_equals", "first differs", EQUALS_FIRST, native_equals, compare_equals },
+    { "catmm_equals", "last differs", EQUALS_LAST, native_equals, compare_equals }
 };
 
 enum AllocationKind { ALLOCATE, GROW, SHRINK, SAME_SIZE, RESIZE_NULL, RESIZE_ZERO, RELEASE };
@@ -287,13 +292,13 @@ static void prepare_memory(MemoryData& d, MemoryKind kind) {
         if (kind == COPY || kind == COPY_UNALIGNED || kind == MOVE_SEPARATE)
             d.first[i] = (catalyst::BYTE) (pattern(i) ^ (catalyst::BYTE) 0xFF);
     }
-    if (kind == COMPARE_FIRST) d.second[0] ^= (catalyst::BYTE) 0x80;
-    if (kind == COMPARE_LAST) d.second[d.size - (NUINT) 1] ^= (catalyst::BYTE) 0x80;
+    if (kind == COMPARE_FIRST || kind == EQUALS_FIRST) d.second[0] ^= (catalyst::BYTE) 0x80;
+    if (kind == COMPARE_LAST || kind == EQUALS_LAST) d.second[d.size - (NUINT) 1] ^= (catalyst::BYTE) 0x80;
     d.result = 0;
 }
 
 static catalyst::BOOL verify_memory(const MemoryData& d, MemoryKind kind, unsigned long calls) {
-    SBYTE expectedResult = 0;
+    SBYTE expectedResult = kind == EQUALS_EQUAL ? (SBYTE) 1 : (SBYTE) 0;
     for (NUINT i = 0; i < d.size + (NUINT) 2; ++i) {
         catalyst::BYTE first = pattern(i), second = pattern(i);
         if (kind == COPY || kind == MOVE_SEPARATE) {
@@ -308,10 +313,10 @@ static catalyst::BOOL verify_memory(const MemoryData& d, MemoryKind kind, unsign
             first = 0xA5;
         } else if (kind == ZERO && i < d.size) {
             first = 0;
-        } else if ((kind == COMPARE_FIRST && i == 0) ||
-                   (kind == COMPARE_LAST && i == d.size - (NUINT) 1)) {
+        } else if (((kind == COMPARE_FIRST || kind == EQUALS_FIRST) && i == 0) ||
+                   ((kind == COMPARE_LAST || kind == EQUALS_LAST) && i == d.size - (NUINT) 1)) {
             second ^= (catalyst::BYTE) 0x80;
-            expectedResult = first < second ? (SBYTE) -1 : (SBYTE) 1;
+            if (kind == COMPARE_FIRST || kind == COMPARE_LAST) expectedResult = first < second ? (SBYTE) -1 : (SBYTE) 1;
         }
         if (d.first[i] != first || d.second[i] != second) return FALSE;
     }
@@ -832,7 +837,7 @@ static void benchmark_memory(Summary& summary) {
         }
         for (catalyst::BYTE i = 0; i < sizeof(memorySizes) / sizeof(memorySizes[0]); ++i) {
             NUINT size = memorySizes[i];
-            if (size == 0 && (benchmark.kind == COMPARE_FIRST || benchmark.kind == COMPARE_LAST)) continue;
+            if (size == 0 && (benchmark.kind == COMPARE_FIRST || benchmark.kind == COMPARE_LAST || benchmark.kind == EQUALS_FIRST || benchmark.kind == EQUALS_LAST)) continue;
             char label[40];
             std::sprintf(label, "%lu B (%s)", (unsigned long) size, benchmark.workload);
             // Common fixture storage is not part of either timed implementation.
