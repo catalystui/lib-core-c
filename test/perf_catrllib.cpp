@@ -1333,17 +1333,25 @@ static void hash_scaling_cases(const char* heading, Position position, BOOL mapp
     #endif
 }
 
-static void benchmark_hash_scaling(Summary& native, Summary& linear) {
+static void benchmark_hash_scaling(Summary& native, Summary& linear, BOOL sets, BOOL maps) {
     std::printf("\nHash scaling (native hashed reference)\n");
-    hash_scaling_cases<NativeHashAPI<FALSE>, CatalystHashSet>("hashset contains (last)", LAST, FALSE, op_contains_hit<NativeHashAPI<FALSE> >, op_contains_hit<CatalystHashSet>, native);
-    hash_scaling_cases<NativeHashAPI<FALSE>, CatalystHashSet>("hashset contains (absent)", ABSENT, FALSE, op_contains_miss<NativeHashAPI<FALSE> >, op_contains_miss<CatalystHashSet>, native);
-    hash_scaling_cases<NativeHashAPI<TRUE>, CatalystHashMap>("hashmap get (last)", LAST, TRUE, op_map_get<NativeHashAPI<TRUE> >, op_map_get<CatalystHashMap>, native);
-    hash_scaling_cases<NativeHashAPI<TRUE>, CatalystHashMap>("hashmap add + remove", ABSENT, TRUE, op_add_remove<NativeHashAPI<TRUE> >, op_add_remove<CatalystHashMap>, native);
+    if (sets) {
+        hash_scaling_cases<NativeHashAPI<FALSE>, CatalystHashSet>("hashset contains (last)", LAST, FALSE, op_contains_hit<NativeHashAPI<FALSE> >, op_contains_hit<CatalystHashSet>, native);
+        hash_scaling_cases<NativeHashAPI<FALSE>, CatalystHashSet>("hashset contains (absent)", ABSENT, FALSE, op_contains_miss<NativeHashAPI<FALSE> >, op_contains_miss<CatalystHashSet>, native);
+    }
+    if (maps) {
+        hash_scaling_cases<NativeHashAPI<TRUE>, CatalystHashMap>("hashmap get (last)", LAST, TRUE, op_map_get<NativeHashAPI<TRUE> >, op_map_get<CatalystHashMap>, native);
+        hash_scaling_cases<NativeHashAPI<TRUE>, CatalystHashMap>("hashmap add + remove", ABSENT, TRUE, op_add_remove<NativeHashAPI<TRUE> >, op_add_remove<CatalystHashMap>, native);
+    }
     std::printf("\nHash scaling (Catalyst linear baseline, hashed comparison)\n");
-    hash_scaling_cases<CatalystSet, CatalystHashSet>("set vs hashset contains (last)", LAST, FALSE, op_contains_hit<CatalystSet>, op_contains_hit<CatalystHashSet>, linear);
-    hash_scaling_cases<CatalystSet, CatalystHashSet>("set vs hashset contains (absent)", ABSENT, FALSE, op_contains_miss<CatalystSet>, op_contains_miss<CatalystHashSet>, linear);
-    hash_scaling_cases<CatalystMap, CatalystHashMap>("map vs hashmap get (last)", LAST, TRUE, op_map_get<CatalystMap>, op_map_get<CatalystHashMap>, linear);
-    hash_scaling_cases<CatalystMap, CatalystHashMap>("map vs hashmap add + remove", ABSENT, TRUE, op_add_remove<CatalystMap>, op_add_remove<CatalystHashMap>, linear);
+    if (sets) {
+        hash_scaling_cases<CatalystSet, CatalystHashSet>("set vs hashset contains (last)", LAST, FALSE, op_contains_hit<CatalystSet>, op_contains_hit<CatalystHashSet>, linear);
+        hash_scaling_cases<CatalystSet, CatalystHashSet>("set vs hashset contains (absent)", ABSENT, FALSE, op_contains_miss<CatalystSet>, op_contains_miss<CatalystHashSet>, linear);
+    }
+    if (maps) {
+        hash_scaling_cases<CatalystMap, CatalystHashMap>("map vs hashmap get (last)", LAST, TRUE, op_map_get<CatalystMap>, op_map_get<CatalystHashMap>, linear);
+        hash_scaling_cases<CatalystMap, CatalystHashMap>("map vs hashmap add + remove", ABSENT, TRUE, op_add_remove<CatalystMap>, op_add_remove<CatalystHashMap>, linear);
+    }
 }
 
 static void benchmark_array(Summary& summary) {
@@ -2246,7 +2254,62 @@ static void benchmark_registries(Summary& summary) {
 
 #endif
 
-int main() {
+enum CollectionSelection {
+    SELECT_ALL = 0,
+    SELECT_SET = 1,
+    SELECT_MAP = 2,
+    SELECT_ARRAY = 3,
+    SELECT_FILE = 4,
+    SELECT_STREAM = 5,
+    SELECT_QUEUE = 6,
+    SELECT_STACK = 7,
+    SELECT_POOL = 8,
+    SELECT_REGISTRY = 9,
+    SELECT_HASHSET = 10,
+    SELECT_HASHMAP = 11,
+    SELECT_INVALID
+};
+
+static void print_selection_usage() {
+    std::printf("Usage: perf_catrllib [collection number]\n");
+    std::printf("   0  All (default)\n");
+    std::printf("   1  Set\n");
+    std::printf("   2  Map\n");
+    std::printf("   3  Array\n");
+    std::printf("   4  File\n");
+    std::printf("   5  Stream\n");
+    std::printf("   6  Queue\n");
+    std::printf("   7  Stack\n");
+    std::printf("   8  Pool\n");
+    std::printf("   9  Registry\n");
+    std::printf("  10  HashSet\n");
+    std::printf("  11  HashMap\n");
+}
+
+static CollectionSelection select_collection(const char* argument) {
+    if (argument[0] == '\0') return SELECT_INVALID;
+    if (argument[1] == '\0' && argument[0] >= '0' && argument[0] <= '9') return (CollectionSelection) (argument[0] - '0');
+    if (argument[0] == '1' && (argument[1] == '0' || argument[1] == '1') && argument[2] == '\0') return (CollectionSelection) (10 + argument[1] - '0');
+    return SELECT_INVALID;
+}
+
+int main(int argc, char** argv) {
+    CollectionSelection selection = SELECT_ALL;
+    if (argc > 2) {
+        print_selection_usage();
+        return 2;
+    }
+    if (argc == 2) {
+        if (argv[1][0] == '?' && argv[1][1] == '\0') {
+            print_selection_usage();
+            return 0;
+        }
+        selection = select_collection(argv[1]);
+        if (selection == SELECT_INVALID) {
+            print_selection_usage();
+            return 2;
+        }
+    }
 #if defined(CLOCKS_PER_SEC)
     if (CLOCKS_PER_SEC <= 0 || std::clock() == (std::clock_t) -1) {
         std::printf("CATRLLIB performance unavailable: no usable standard C clock.\n");
@@ -2268,19 +2331,21 @@ int main() {
     std::printf("\n  %-28s %14s %14s %12s  %s\n", "Workload", "Baseline", "Catalyst", "Difference", "Assessment");
     std::printf("  -------------------------------------------------------------------------------------\n");
     Summary summary = { 0, 0, 0, 0, 0, 0, 0 };
-    benchmark_set(summary);
-    benchmark_map(summary);
-    benchmark_array(summary);
-    benchmark_files(summary);
-    benchmark_streams(summary);
-    benchmark_sequence<NativeSequenceAPI<TRUE>, CatalystQueueAPI>("Queue (C circular-buffer reference)", TRUE, summary);
-    benchmark_sequence<NativeSequenceAPI<FALSE>, CatalystStackAPI>("Stack (C contiguous reference)", FALSE, summary);
-    benchmark_pools(summary);
-    benchmark_registries(summary);
-    benchmark_hashset(summary);
-    benchmark_hashmap(summary);
+    if (selection == SELECT_ALL || selection == SELECT_SET) benchmark_set(summary);
+    if (selection == SELECT_ALL || selection == SELECT_MAP) benchmark_map(summary);
+    if (selection == SELECT_ALL || selection == SELECT_ARRAY) benchmark_array(summary);
+    if (selection == SELECT_ALL || selection == SELECT_FILE) benchmark_files(summary);
+    if (selection == SELECT_ALL || selection == SELECT_STREAM) benchmark_streams(summary);
+    if (selection == SELECT_ALL || selection == SELECT_QUEUE) benchmark_sequence<NativeSequenceAPI<TRUE>, CatalystQueueAPI>("Queue (C circular-buffer reference)", TRUE, summary);
+    if (selection == SELECT_ALL || selection == SELECT_STACK) benchmark_sequence<NativeSequenceAPI<FALSE>, CatalystStackAPI>("Stack (C contiguous reference)", FALSE, summary);
+    if (selection == SELECT_ALL || selection == SELECT_POOL) benchmark_pools(summary);
+    if (selection == SELECT_ALL || selection == SELECT_REGISTRY) benchmark_registries(summary);
+    if (selection == SELECT_ALL || selection == SELECT_HASHSET) benchmark_hashset(summary);
+    if (selection == SELECT_ALL || selection == SELECT_HASHMAP) benchmark_hashmap(summary);
     Summary linear = { 0, 0, 0, 0, 0, 0, 0 };
-    benchmark_hash_scaling(summary, linear);
+    const BOOL sets = selection == SELECT_ALL || selection == SELECT_HASHSET ? TRUE : FALSE;
+    const BOOL maps = selection == SELECT_ALL || selection == SELECT_HASHMAP ? TRUE : FALSE;
+    if (sets || maps) benchmark_hash_scaling(summary, linear, sets, maps);
     std::printf("\nPerformance summary\n");
     std::printf("  Faster (>5%%):                  %3lu\n", summary.faster);
     std::printf("  Comparable (within 5%%):        %3lu\n", summary.similar);
@@ -2291,7 +2356,7 @@ int main() {
     std::printf("  Verification failures:         %3lu\n", summary.failed);
     if (summary.shortSamples != 0)
         std::printf("  * Less than 1 ms or 20 ticks; excluded from performance classification.\n");
-    std::printf("\nHashed vs Catalyst linear scaling: %lu faster, %lu comparable, %lu slower (%lu review), %lu short, %lu unavailable, %lu failed.\n",
+    if (sets || maps) std::printf("\nHashed vs Catalyst linear scaling: %lu faster, %lu comparable, %lu slower (%lu review), %lu short, %lu unavailable, %lu failed.\n",
         linear.faster, linear.similar, linear.slower, linear.review, linear.shortSamples, linear.unavailable, linear.failed);
     if (summary.failed != 0 || linear.failed != 0) return 1;
     std::printf("\nAll CATRLLIB performance comparisons verified.\n");
