@@ -65,6 +65,18 @@ configure_target(
 target_link_libraries(catrllib_shared PUBLIC catmmlib_shared)
 target_link_libraries(catrllib_static PUBLIC catmmlib_static)
 
+# catstlib
+add_library(catstlib_shared SHARED)
+add_library(catstlib_static STATIC)
+configure_target(
+    NAME catst
+    TARGETS catstlib_shared catstlib_static
+    SOURCES
+        src/catstlib.cpp
+)
+target_link_libraries(catstlib_shared PRIVATE catrllib_shared cattelib_shared catmmlib_shared)
+target_link_libraries(catstlib_static PRIVATE catrllib_static cattelib_static catmmlib_static)
+
 # catoolib
 add_library(catoolib_shared SHARED)
 add_library(catoolib_static STATIC)
@@ -109,6 +121,7 @@ endif()
 target_compile_definitions(cattelib_shared PRIVATE CATTELIB_EXPORTS INTERFACE CATTELIB_USE_DLL)
 target_compile_definitions(catmmlib_shared PRIVATE CATMMLIB_EXPORTS INTERFACE CATMMLIB_USE_DLL)
 target_compile_definitions(catrllib_shared PRIVATE CATRLLIB_EXPORTS INTERFACE CATRLLIB_USE_DLL)
+target_compile_definitions(catstlib_shared PRIVATE CATSTLIB_EXPORTS INTERFACE CATSTLIB_USE_DLL)
 target_compile_definitions(catoolib_shared PRIVATE CATOOLIB_EXPORTS INTERFACE CATOOLIB_USE_DLL)
 
 if(CATALYST_CORE_BUILD_TESTS)
@@ -138,6 +151,7 @@ set(CATALYST_RELEASE_LIBRARIES
     cattelib_shared cattelib_static
     catmmlib_shared catmmlib_static
     catrllib_shared catrllib_static
+    catstlib_shared catstlib_static
     catoolib_shared catoolib_static
 )
 set(CATALYST_RELEASE_EXECUTABLES)
