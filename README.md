@@ -27,7 +27,7 @@ Codepoints use native 32-bit unsigned values when available, and UTF-16LE code u
 ## Development Status
 
 > [!NOTE]
-> Core is in beta development (1.0.0-beta.3). Foundational types, text encoding, memory, collections, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
+> Core is in beta development (1.0.0-beta.3). Foundational types, text encoding, memory, collections, UTF-8 strings, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
 
 The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 and C99/C++11 on x64 with GCC on Linux. It also verifies optional-width text encoding fallbacks and cross-compiles portable modules for 8-bit AVR targets. Cross-compilation does not establish runtime support on physical hardware.
 
@@ -38,13 +38,14 @@ The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 an
 | [CATALYST](include/catalyst.h) | Header-only | Foundational numeric types, text representations, and operation results. |
 | [CATTELIB](include/cattelib.h) | `catte` | ASCII, CP1252, UTF-8, and UTF-16LE encoding, decoding, length calculation, and conversion. |
 | [CATMMLIB](include/catmmlib.h) | `catmm` | Memory representations, native allocation, managed heap allocation, resizing, release, and byte operations. |
-| [CATRLLIB](include/catrllib.h) | `catrl` | Set, Map, Array, File, Stream, Queue, Stack, Pool, HashSet, and HashMap. |
-| [CATTRLIB](include/cattrlib.h) | `cattr` | Process and thread operations, bounded dispatch, and work selection. |
+| [CATRLLIB](include/catrllib.h) | `catrl` | Set, Map, Array, File, Stream, Queue, Stack, Pool, Registry, HashSet, and HashMap. |
+| [CATSTLIB](include/catstlib.h) | `catst` | Explicitly owned UTF-8 strings, manipulation, and exact comparison. |
+| [CATTRLIB](include/cattrlib.h) | `cattr` | Events, process and thread operations, bounded dispatch, and work selection. |
 | [CATOOLIB](include/catoolib.h) | `catoo` | Members, objects, fields, methods, properties, structures, classes, and interfaces. |
 
-Each module provides a C header (`.h`) and a C++ wrapper (`.hpp`) in [include/](include/). The five compiled libraries are available as static and shared targets. CATTRLIB is built on Windows, macOS, and Linux; CATMMLIB provides native allocation backends for the same platforms.
+Each module provides a C header (`.h`) and a C++ wrapper (`.hpp`) in [include/](include/). The six compiled libraries are available as static and shared targets. CATTRLIB is built on Windows, macOS, and Linux; CATMMLIB provides native allocation backends for the same platforms.
 
-CATTELIB and CATMMLIB depend on the foundational CATALYST headers. CATRLLIB depends on CATMMLIB, while CATTRLIB and CATOOLIB depend on CATRLLIB. CATTRLIB additionally uses native threading facilities.
+CATTELIB and CATMMLIB depend on the foundational CATALYST headers. CATRLLIB depends on CATMMLIB; CATSTLIB depends on CATTELIB, CATMMLIB, and CATRLLIB; CATTRLIB and CATOOLIB depend on CATRLLIB. CATTRLIB additionally uses native threading facilities.
 
 For more information, see the [Core documentation](docs/lang/en-US/index.md), [design assumptions](docs/lang/en-US/assumptions/index.md), and [API reference](docs/lang/en-US/api-reference/index.md).
 
@@ -102,6 +103,7 @@ Core provides the same namespaced CMake targets when built from source or instal
 | CATTELIB | `Catalyst::catte_static` | `Catalyst::catte_shared` |
 | CATMMLIB | `Catalyst::catmm_static` | `Catalyst::catmm_shared` |
 | CATRLLIB | `Catalyst::catrl_static` | `Catalyst::catrl_shared` |
+| CATSTLIB | `Catalyst::catst_static` | `Catalyst::catst_shared` |
 | CATTRLIB | `Catalyst::cattr_static` | `Catalyst::cattr_shared` |
 | CATOOLIB | `Catalyst::catoo_static` | `Catalyst::catoo_shared` |
 
