@@ -757,10 +757,16 @@ void catrl_pool_init(CATRLLIB_POOL* pool, CATALYST_NUINT size) {
 CATALYST_BOOL catrl_pool_acquire(CATRLLIB_POOL* pool, CATALYST_NUINT* index) {
     if (pool->cardinality == pool->capacity) return FALSE;
     BYTE* occupied = (BYTE*) pool->occupied;
+    BYTE bits = occupied[0];
+    if ((bits & (BYTE) 1) == 0) {
+        occupied[0] = (BYTE) (bits | (BYTE) 1);
+        ++pool->cardinality;
+        *index = 0;
+        return TRUE;
+    }
     NUINT i = 0;
-    /* Most acquisitions reuse an early slot. Only prepare the wider
-     * search when the first byte is completely occupied. */
-    if (occupied[0] == CATALYST_BYTE_MAX) {
+    /* Only prepare the wider search when the first byte is full. */
+    if (bits == CATALYST_BYTE_MAX) {
 #if CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT
     #if CATALYST_SUPPORTS_64BIT
         typedef ULONG CATRL_POOL_WORD;
@@ -786,8 +792,9 @@ CATALYST_BOOL catrl_pool_acquire(CATRLLIB_POOL* pool, CATALYST_NUINT* index) {
 #endif
         /* A free logical slot exists, so the first zero bit is not padding. */
         while (occupied[i] == CATALYST_BYTE_MAX) ++i;
+        bits = occupied[i];
     }
-    BYTE available = (BYTE) ~occupied[i];
+    BYTE available = (BYTE) ~bits;
     BYTE bit = 0;
     if ((available & (BYTE) 1) == 0) {
         if ((available & (BYTE) 0x0F) == 0) {
@@ -800,7 +807,7 @@ CATALYST_BOOL catrl_pool_acquire(CATRLLIB_POOL* pool, CATALYST_NUINT* index) {
         }
         if ((available & (BYTE) 1) == 0) ++bit;
     }
-    occupied[i] = (BYTE) (occupied[i] | (BYTE) ((BYTE) 1 << bit));
+    occupied[i] = (BYTE) (bits | (BYTE) ((BYTE) 1 << bit));
     ++pool->cardinality;
     *index = (NUINT) (i * (NUINT) 8 + (NUINT) bit);
     return TRUE;
@@ -1059,10 +1066,22 @@ CATALYST_BOOL catrl_registry_set(CATRLLIB_REGISTRY* registry, CATALYST_NUINT ide
 
 CATALYST_RESULT catrl_registry_clear(CATRLLIB_REGISTRY* registry) {
     if (registry->cardinality == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x55, 0x01, 0);
+    /* Remove from the dense tail: its reverse mapping establishes the
+     * live entry, so no existence check or element relocation is needed. */
     while (registry->cardinality != 0) {
         NUINT identity = catrl_registry_word(registry->keys, (NUINT) (registry->cardinality - (NUINT) 1));
-        RESULT removal = catrl_registry_deregister(registry, identity);
-        if (!status_code_is_success(removal.status)) return RESULT(removal.status, 0x55, 0x02, removal.detail);
+        NUINT pageIndex = (NUINT) (identity / catrl_registry_page_size);
+        POINTERW page = catrl_registry_page(registry->pages, pageIndex);
+        NUINT count = catrl_registry_word(page, 0);
+        if (count == (NUINT) 1) {
+            RESULT release = catmm_heap_free(page);
+            if (!status_code_is_success(release.status)) return RESULT(release.status, 0x55, 0x02, release.detail);
+            catrl_registry_write_page(registry->pages, pageIndex, 0);
+        } else {
+            catrl_registry_write_word(page, catrl_registry_offset(identity), 0);
+            catrl_registry_write_word(page, 0, (NUINT) (count - (NUINT) 1));
+        }
+        --registry->cardinality;
     }
     return RESULT(STATUS_CODE_SUCCESS, 0x55, 0x03, 0);
 }
@@ -1163,9 +1182,22 @@ static NUINT catrl_hash(POINTER key, NUINT size) {
     const NUINT prime = (NUINT) 0x13;
 #endif
     const BYTE* bytes = (const BYTE*) key;
-    for (NUINT i = 0; i < size; ++i) {
-        hash = (NUINT) (hash ^ (NUINT) bytes[i]);
+#if CATALYST_SUPPORTS_32BIT && TARGET_SIZEOF_VOID_P >= 4
+    /* Preserve FNV-1a's byte order and modular arithmetic while reducing
+     * loop control overhead for common multi-byte keys. */
+    while (size >= (NUINT) 4) {
+        hash = (NUINT) ((NUINT) (hash ^ (NUINT) bytes[0]) * prime);
+        hash = (NUINT) ((NUINT) (hash ^ (NUINT) bytes[1]) * prime);
+        hash = (NUINT) ((NUINT) (hash ^ (NUINT) bytes[2]) * prime);
+        hash = (NUINT) ((NUINT) (hash ^ (NUINT) bytes[3]) * prime);
+        bytes += (NUINT) 4;
+        size = (NUINT) (size - (NUINT) 4);
+    }
+#endif
+    while (size != 0) {
+        hash = (NUINT) (hash ^ (NUINT) *bytes++);
         hash = (NUINT) (hash * prime);
+        --size;
     }
     return hash;
 }
@@ -1196,15 +1228,13 @@ static inline NUINT catrl_hash_distance(NUINT from, NUINT to, NUINT capacity) {
 
 /* Valid nonempty bucket ring with an empty bucket, dense key storage for
  * each occupied entry, and readable key bytes. Return the matching
- * bucket or first empty bucket. Equality is always byte equality. */
-static NUINT catrl_hash_probe(POINTER buckets, NUINT bcapacity, POINTER data, NUINT size, POINTER key) {
+ * bucket or first empty bucket, writing its already-read entry. */
+static inline NUINT catrl_hash_probe(POINTER buckets, NUINT bcapacity, POINTER data, NUINT size, POINTER key, NUINT* match) {
     NUINT bucket = (NUINT) (catrl_hash(key, size) % bcapacity);
     for (;;) {
         NUINT entry = catrl_hash_bucket(buckets, bucket);
-        if (entry == 0) return bucket;
-        const BYTE* candidate = (const BYTE*) data + (NUINT) ((entry - (NUINT) 1) * size);
-        if (candidate[0] == ((const BYTE*) key)[0] &&
-            (size == (NUINT) 1 || catmm_equals(candidate + 1, (const BYTE*) key + 1, (NUINT) (size - (NUINT) 1)))) {
+        if (entry == 0 || catrl_key_equal((const BYTE*) data + (NUINT) ((entry - (NUINT) 1) * size), (const BYTE*) key, size)) {
+            *match = entry;
             return bucket;
         }
         bucket = catrl_hash_next(bucket, bcapacity);
@@ -1215,8 +1245,8 @@ static NUINT catrl_hash_probe(POINTER buckets, NUINT bcapacity, POINTER data, NU
  * empty collection need not own dense storage or buckets. */
 static NUINT catrl_hash_find(POINTER buckets, NUINT bcapacity, POINTER data, NUINT size, NUINT count, POINTER key) {
     if (count == 0) return count;
-    NUINT bucket = catrl_hash_probe(buckets, bcapacity, data, size, key);
-    NUINT entry = catrl_hash_bucket(buckets, bucket);
+    NUINT entry;
+    catrl_hash_probe(buckets, bcapacity, data, size, key, &entry);
     return entry == 0 ? count : (NUINT) (entry - (NUINT) 1);
 }
 
@@ -1246,15 +1276,18 @@ static void catrl_hash_erase(POINTERW buckets, NUINT bcapacity, POINTER data, NU
  * and any associated values. */
 static NUINT catrl_hash_remove(POINTERW buckets, NUINT bcapacity, POINTERW data, NUINT size, NUINT count, POINTER key) {
     if (count == 0) return count;
-    NUINT bucket = catrl_hash_probe(buckets, bcapacity, data, size, key);
-    NUINT entry = catrl_hash_bucket(buckets, bucket);
+    NUINT entry;
+    NUINT bucket = catrl_hash_probe(buckets, bcapacity, data, size, key, &entry);
     if (entry == 0) return count;
     NUINT index = (NUINT) (entry - (NUINT) 1);
     NUINT last = (NUINT) (count - (NUINT) 1);
     catrl_hash_erase(buckets, bcapacity, data, size, bucket);
     if (index != last) {
         BYTE* source = (BYTE*) data + (NUINT) (last * size);
-        NUINT moved = catrl_hash_probe(buckets, bcapacity, data, size, source);
+        /* The old dense index plus one is already known, so locating its
+         * bucket requires no key comparison after the deletion repair. */
+        NUINT moved = (NUINT) (catrl_hash(source, size) % bcapacity);
+        while (catrl_hash_bucket(buckets, moved) != count) moved = catrl_hash_next(moved, bcapacity);
         catrl_hash_write(buckets, moved, entry);
         catrl_store((BYTE*) data + (NUINT) (index * size), source, size);
     }
@@ -1304,8 +1337,9 @@ void catrl_hashset_init(CATRLLIB_HASHSET* set, CATALYST_NUINT size) {
 }
 
 CATALYST_BOOL catrl_hashset_add(CATRLLIB_HASHSET* set, CATMMLIB_POINTER element) {
-    NUINT bucket = catrl_hash_probe(set->buckets, set->bcapacity, set->data, set->size, element);
-    if (catrl_hash_bucket(set->buckets, bucket) != 0) return FALSE;
+    NUINT entry;
+    NUINT bucket = catrl_hash_probe(set->buckets, set->bcapacity, set->data, set->size, element, &entry);
+    if (entry != 0) return FALSE;
     catrl_store((BYTE*) set->data + (NUINT) (set->cardinality * set->size), element, set->size);
     ++set->cardinality;
     catrl_hash_write(set->buckets, bucket, set->cardinality);
@@ -1420,8 +1454,9 @@ void catrl_hashmap_init(CATRLLIB_HASHMAP* map, CATALYST_NUINT ksize, CATALYST_NU
 }
 
 CATALYST_BOOL catrl_hashmap_add(CATRLLIB_HASHMAP* map, CATMMLIB_POINTER key, CATMMLIB_POINTER value) {
-    NUINT bucket = catrl_hash_probe(map->buckets, map->bcapacity, map->keys, map->ksize, key);
-    if (catrl_hash_bucket(map->buckets, bucket) != 0) return FALSE;
+    NUINT entry;
+    NUINT bucket = catrl_hash_probe(map->buckets, map->bcapacity, map->keys, map->ksize, key, &entry);
+    if (entry != 0) return FALSE;
     catrl_store((BYTE*) map->keys + (NUINT) (map->cardinality * map->ksize), key, map->ksize);
     catrl_store((BYTE*) map->values + (NUINT) (map->cardinality * map->vsize), value, map->vsize);
     ++map->cardinality;

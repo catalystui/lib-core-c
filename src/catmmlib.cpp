@@ -591,13 +591,24 @@ static inline void catmm_copy_short(BYTE* output, const BYTE* input, NUINT size)
 /* Copy forward when no unread source byte can be overwritten. */
 static inline void catmm_copy_forward(BYTE* output, const BYTE* input, NUINT size) {
 #if CATMMLIB_BLOCK_COPY
+    #if TARGET_SIZEOF_ADDRESS >= 4
+    if (size <= (NUINT) 128) {
+        if (size > (NUINT) 64) catmm_copy_ends<(NUINT) 64>(output, input, size);
+        else if (size > (NUINT) 32) catmm_copy_ends<(NUINT) 32>(output, input, size);
+        else catmm_copy_short(output, input, size);
+        return;
+    }
+    #endif
     /* Fixed-size compiler copies permit unaligned input/output. Avoid byte
      * alignment prologues for the short and medium shifts used by collections. */
     if (size >= (NUINT) CATMMLIB_BLOCK_THRESHOLD) {
         while (size >= (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2)) {
+            #if TARGET_SIZEOF_ADDRESS >= 4
+            catmm_copy_ends<(NUINT) CATMMLIB_LARGE_BLOCK_SIZE>(output, input, (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2));
+            #else
             catmm_copy_block(output, input, TRUE);
-            catmm_copy_block(output + (NUINT) CATMMLIB_LARGE_BLOCK_SIZE,
-                input + (NUINT) CATMMLIB_LARGE_BLOCK_SIZE, TRUE);
+            catmm_copy_block(output + (NUINT) CATMMLIB_LARGE_BLOCK_SIZE, input + (NUINT) CATMMLIB_LARGE_BLOCK_SIZE, TRUE);
+            #endif
             output += (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2);
             input += (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2);
             size = (NUINT) (size - (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2));
@@ -643,13 +654,13 @@ void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST
         return;
     }
     #if TARGET_SIZEOF_ADDRESS >= 4
-    /* Fixed medium extents can load both halves before storing either.
-     * This preserves overlap in both directions without address arithmetic. */
-    if (size == (NUINT) 64) {
+    /* Read both ends before writing either; cover the full medium extent
+     * even for overlapping ranges of non-power-of-two sizes. */
+    if (size <= (NUINT) 64) {
         catmm_copy_ends<(NUINT) 32>(output, input, size);
         return;
     }
-    if (size == (NUINT) 128) {
+    if (size <= (NUINT) 128) {
         catmm_copy_ends<(NUINT) 64>(output, input, size);
         return;
     }
@@ -671,12 +682,18 @@ void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST
      * overwrite the next block's unread source bytes. */
     if (size >= (NUINT) CATMMLIB_BLOCK_THRESHOLD) {
         while (size >= (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2)) {
+            #if TARGET_SIZEOF_ADDRESS >= 4
+            output -= (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2);
+            input -= (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2);
+            catmm_copy_ends<(NUINT) CATMMLIB_LARGE_BLOCK_SIZE>(output, input, (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2));
+            #else
             output -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
             input -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
             catmm_copy_block(output, input, TRUE);
             output -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
             input -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
             catmm_copy_block(output, input, TRUE);
+            #endif
             size = (NUINT) (size - (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2));
         }
     }
@@ -813,6 +830,17 @@ CATALYST_BOOL catmm_equals(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, C
     #endif
     const BYTE width = (BYTE) sizeof(CATMMLIB_EQUAL_WORD);
     const BYTE block = (BYTE) (width * (BYTE) 4);
+    if (size >= (NUINT) width && size <= (NUINT) (width * (BYTE) 2)) {
+        CATMMLIB_EQUAL_WORD a, b;
+        __builtin_memcpy(&a, first, sizeof(a));
+        __builtin_memcpy(&b, second, sizeof(b));
+        if (a != b) return FALSE;
+        if (size == (NUINT) width) return TRUE;
+        NUINT offset = (NUINT) (size - (NUINT) width);
+        __builtin_memcpy(&a, first + offset, sizeof(a));
+        __builtin_memcpy(&b, second + offset, sizeof(b));
+        return a == b ? TRUE : FALSE;
+    }
     while (size >= (NUINT) block) {
         CATMMLIB_EQUAL_WORD a[4], b[4];
         __builtin_memcpy(a, first, sizeof(a));
@@ -856,6 +884,10 @@ void catmm_fill(CATMMLIB_POINTERW memory, CATMMLIB_WORD value, CATALYST_NUINT si
             output += (NUINT) CATMMLIB_BLOCK_SIZE;
             size = (NUINT) (size - (NUINT) CATMMLIB_BLOCK_SIZE);
         }
+        /* The final block can overlap bytes already filled with the same
+         * value; no access falls outside the original output extent. */
+        if (size != 0) __builtin_memcpy(output + size - (NUINT) CATMMLIB_BLOCK_SIZE, chunk, sizeof(chunk));
+        return;
     }
 #endif
     while (size != 0) {

@@ -159,6 +159,62 @@ static inline NUINT catrl_find_byte(const BYTE* current, NUINT count, BYTE first
     return count;
 }
 
+#if TARGET_SIZEOF_VOID_P > 1 && (defined(__GNUC__) || defined(__clang__))
+/* Compare complete fixed-width elements through aligned Catalyst words.
+ * Byte copies preserve unaligned access and either native byte order. */
+template<typename WORD, BYTE Count>
+static inline BOOL catrl_match_words(const BYTE* candidate, const WORD* key) {
+    WORD value[Count];
+    __builtin_memcpy(value, candidate, sizeof(value));
+    for (BYTE i = 0; i < Count; ++i) {
+        if (value[i] != key[i]) return FALSE;
+    }
+    return TRUE;
+}
+
+template<typename WORD, BYTE Count>
+static inline BOOL catrl_equal_words(const BYTE* candidate, const BYTE* target) {
+    WORD key[Count];
+    __builtin_memcpy(key, target, sizeof(key));
+    return catrl_match_words<WORD, Count>(candidate, key);
+}
+
+template<typename WORD, BYTE Count>
+static inline NUINT catrl_find_words(const BYTE* current, NUINT count, const BYTE* target) {
+    WORD key[Count];
+    __builtin_memcpy(key, target, sizeof(key));
+    const NUINT width = (NUINT) sizeof(key);
+    for (NUINT index = 0; index < count; ++index) {
+        if (catrl_match_words<WORD, Count>(current, key)) return index;
+        current += width;
+    }
+    return count;
+}
+#endif
+
+/* The arbitrary-width path retains the cheap first-byte rejection. */
+static inline BOOL catrl_key_equal(const BYTE* candidate, const BYTE* target, NUINT size) {
+    if (size == (NUINT) 1) return candidate[0] == target[0] ? TRUE : FALSE;
+#if TARGET_SIZEOF_VOID_P > 1 && (defined(__GNUC__) || defined(__clang__))
+    #if CATALYST_SUPPORTS_64BIT && TARGET_SIZEOF_VOID_P >= 8
+    if (size == (NUINT) 8) return catrl_equal_words<ULONG, 1>(candidate, target);
+    if (size == (NUINT) 16) return catrl_equal_words<ULONG, 2>(candidate, target);
+    #elif CATALYST_SUPPORTS_32BIT && TARGET_SIZEOF_VOID_P >= 4
+    if (size == (NUINT) 8) return catrl_equal_words<UINT, 2>(candidate, target);
+    if (size == (NUINT) 16) return catrl_equal_words<UINT, 4>(candidate, target);
+    #endif
+    #if CATALYST_SUPPORTS_32BIT && TARGET_SIZEOF_VOID_P >= 4
+    if (size == (NUINT) 4) return catrl_equal_words<UINT, 1>(candidate, target);
+    #elif CATALYST_SUPPORTS_16BIT
+    if (size == (NUINT) 4) return catrl_equal_words<USHORT, 2>(candidate, target);
+    #endif
+    #if CATALYST_SUPPORTS_16BIT
+    if (size == (NUINT) 2) return catrl_equal_words<USHORT, 1>(candidate, target);
+    #endif
+#endif
+    return candidate[0] == target[0] && catmm_equals(candidate + 1, target + 1, (NUINT) (size - (NUINT) 1)) ? TRUE : FALSE;
+}
+
 /* Nonzero size, count * size readable data bytes when count is nonzero, and size readable element bytes. Return count for absence; extents were checked when capacity was established. */
 static inline NUINT catrl_find(POINTER data, NUINT count, NUINT size, POINTER element) {
     if (count == 0) return 0;
@@ -197,6 +253,20 @@ static inline NUINT catrl_find(POINTER data, NUINT count, NUINT size, POINTER el
         }
         return count;
     }
+    #if CATALYST_SUPPORTS_64BIT && TARGET_SIZEOF_VOID_P >= 8
+    if (size == (NUINT) 16) return catrl_find_words<ULONG, 2>(current, count, target);
+    #elif CATALYST_SUPPORTS_32BIT && TARGET_SIZEOF_VOID_P >= 4
+    if (size == (NUINT) 8) return catrl_find_words<UINT, 2>(current, count, target);
+    if (size == (NUINT) 16) return catrl_find_words<UINT, 4>(current, count, target);
+    #endif
+    #if CATALYST_SUPPORTS_32BIT && TARGET_SIZEOF_VOID_P >= 4
+    if (size == (NUINT) 4) return catrl_find_words<UINT, 1>(current, count, target);
+    #elif CATALYST_SUPPORTS_16BIT
+    if (size == (NUINT) 4) return catrl_find_words<USHORT, 2>(current, count, target);
+    #endif
+    #if CATALYST_SUPPORTS_16BIT
+    if (size == (NUINT) 2) return catrl_find_words<USHORT, 1>(current, count, target);
+    #endif
 #endif
     while (index < count) {
         if (current[0] == first && catmm_equals(current + 1, target + 1, (NUINT) (size - (NUINT) 1))) return index;
