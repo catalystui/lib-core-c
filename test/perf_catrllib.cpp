@@ -1949,6 +1949,301 @@ static void benchmark_pools(Summary& summary) {
     }
 }
 
+// ------------------------------------------------------------
+// Registry: independent native-C paged index and dense storage.
+// ------------------------------------------------------------
+struct NativeRegistry {
+    unsigned char* data;
+    size_t* keys;
+    size_t** pages;
+    size_t size, count, slots, pslots, next;
+};
+
+static void native_registry_init(NativeRegistry* r, size_t width) {
+    r->data = 0;
+    r->keys = 0;
+    r->pages = 0;
+    r->size = width;
+    r->count = r->slots = r->pslots = r->next = 0;
+}
+
+static BOOL native_registry_resize(NativeRegistry* r, size_t slots) {
+    if (slots == r->slots) return TRUE;
+    if (slots == 0) {
+        ::free(r->data);
+        ::free(r->keys);
+        r->data = 0;
+        r->keys = 0;
+        r->slots = 0;
+        return TRUE;
+    }
+    if (slots > (size_t) CATALYST_NUINT_MAX / r->size || slots > (size_t) CATALYST_NUINT_MAX / sizeof(size_t)) return FALSE;
+    if (slots < r->slots) {
+        void* data = ::realloc(r->data, slots * r->size);
+        if (data == 0) return FALSE;
+        r->data = (unsigned char*) data;
+        r->slots = slots;
+        void* keys = ::realloc(r->keys, slots * sizeof(size_t));
+        if (keys == 0) return FALSE;
+        r->keys = (size_t*) keys;
+    } else {
+        void* keys = ::realloc(r->keys, slots * sizeof(size_t));
+        if (keys == 0) return FALSE;
+        r->keys = (size_t*) keys;
+        ::memset(r->keys + r->slots, 0, (slots - r->slots) * sizeof(size_t));
+        void* data = ::realloc(r->data, slots * r->size);
+        if (data == 0) return FALSE;
+        r->data = (unsigned char*) data;
+        ::memset(r->data + r->slots * r->size, 0, (slots - r->slots) * r->size);
+        r->slots = slots;
+    }
+    return TRUE;
+}
+
+static BOOL native_registry_register(NativeRegistry* r, const unsigned char* value, NUINT* identity) {
+    if (r->next == (size_t) CATALYST_NUINT_MAX || r->count == r->slots) return FALSE;
+    size_t p = r->next / 16;
+    if (p >= r->pslots) {
+        size_t limit = (size_t) CATALYST_NUINT_MAX / sizeof(size_t*);
+        if (p >= limit) return FALSE;
+        size_t n = r->pslots > limit / 2 ? limit : r->pslots * 2;
+        if (n <= p) n = p + 1;
+        void* directory = ::realloc(r->pages, n * sizeof(size_t*));
+        if (directory == 0) return FALSE;
+        r->pages = (size_t**) directory;
+        for (size_t i = r->pslots; i < n; ++i) r->pages[i] = 0;
+        r->pslots = n;
+    }
+    size_t* page = r->pages[p];
+    if (page == 0) {
+        page = (size_t*) ::realloc(0, 17 * sizeof(size_t));
+        if (page == 0) return FALSE;
+        ::memset(page, 0, 17 * sizeof(size_t));
+        r->pages[p] = page;
+    }
+    ::memcpy(r->data + r->count * r->size, value, r->size);
+    r->keys[r->count++] = r->next;
+    page[r->next % 16 + 1] = r->count;
+    ++page[0];
+    *identity = (NUINT) r->next++;
+    return TRUE;
+}
+
+static size_t native_registry_find(const NativeRegistry* r, size_t identity) {
+    size_t p = identity / 16;
+    if (p >= r->pslots || r->pages[p] == 0) return 0;
+    return r->pages[p][identity % 16 + 1];
+}
+
+static unsigned char* native_registry_get(NativeRegistry* r, size_t identity) {
+    size_t entry = native_registry_find(r, identity);
+    return entry == 0 ? 0 : r->data + (entry - 1) * r->size;
+}
+
+static BOOL native_registry_deregister(NativeRegistry* r, size_t identity) {
+    size_t p = identity / 16;
+    size_t entry = native_registry_find(r, identity);
+    if (entry == 0) return TRUE;
+    size_t* page = r->pages[p];
+    if (--page[0] == 0) {
+        ::free(page);
+        r->pages[p] = 0;
+    } else page[identity % 16 + 1] = 0;
+    size_t index = entry - 1;
+    if (index != --r->count) {
+        ::memcpy(r->data + index * r->size, r->data + r->count * r->size, r->size);
+        size_t moved = r->keys[r->count];
+        r->keys[index] = moved;
+        r->pages[moved / 16][moved % 16 + 1] = entry;
+    }
+    return TRUE;
+}
+
+static BOOL native_registry_clear(NativeRegistry* r) {
+    while (r->count != 0) native_registry_deregister(r, r->keys[r->count - 1]);
+    return TRUE;
+}
+
+static BOOL native_registry_shrink(NativeRegistry* r) {
+    size_t slots = r->slots / 2;
+    if (slots < r->count) slots = r->count;
+    if (!native_registry_resize(r, slots)) return FALSE;
+    size_t n = r->pslots;
+    while (n != 0 && r->pages[n - 1] == 0) --n;
+    if (n != r->pslots) {
+        if (n == 0) {
+            ::free(r->pages);
+            r->pages = 0;
+        } else {
+            void* pages = ::realloc(r->pages, n * sizeof(size_t*));
+            if (pages == 0) return FALSE;
+            r->pages = (size_t**) pages;
+        }
+        r->pslots = n;
+    }
+    return TRUE;
+}
+
+static BOOL native_registry_free(NativeRegistry* r) {
+    native_registry_clear(r);
+    ::free(r->pages);
+    ::free(r->data);
+    ::free(r->keys);
+    r->pages = 0;
+    r->data = 0;
+    r->keys = 0;
+    r->slots = r->pslots = 0;
+    return TRUE;
+}
+
+struct NativeRegistryAPI {
+    typedef NativeRegistry Data;
+    static void init(Data& r, NUINT width) { native_registry_init(&r, width); }
+    static BOOL expand(Data& r, NUINT n) { return n <= r.slots ? TRUE : native_registry_resize(&r, n); }
+    static BOOL shrink(Data& r) { return native_registry_shrink(&r); }
+    static BOOL release(Data& r) { return native_registry_free(&r); }
+    static BOOL add(Data& r, const BYTE* value, NUINT* id) { return native_registry_register(&r, value, id); }
+    static BOOL remove(Data& r, NUINT id) { return native_registry_deregister(&r, id); }
+    static BOOL contains(const Data& r, NUINT id) { return native_registry_find(&r, id) != 0 ? TRUE : FALSE; }
+    static BYTE* get(Data& r, NUINT id) { return native_registry_get(&r, id); }
+    static BOOL set(Data& r, NUINT id, const BYTE* value) { BYTE* dst = get(r, id); if (dst == 0) return FALSE; ::memcpy(dst, value, r.size); return TRUE; }
+    static BOOL clear(Data& r) { return native_registry_clear(&r); }
+    static NUINT count(const Data& r) { return (NUINT) r.count; }
+    static NUINT slots(const Data& r) { return (NUINT) r.slots; }
+};
+
+struct CatalystRegistryAPI {
+    typedef REGISTRY Data;
+    static void init(Data& r, NUINT width) { registry_init(&r, width); }
+    static BOOL expand(Data& r, NUINT n) { return succeeded(registry_expand(&r, n)); }
+    static BOOL shrink(Data& r) { return succeeded(registry_shrink(&r)); }
+    static BOOL release(Data& r) { return succeeded(registry_free(&r)); }
+    static BOOL add(Data& r, const BYTE* value, NUINT* id) { return succeeded(registry_register(&r, value, id)); }
+    static BOOL remove(Data& r, NUINT id) { return succeeded(registry_deregister(&r, id)); }
+    static BOOL contains(const Data& r, NUINT id) { return registry_contains(&r, id); }
+    static BYTE* get(Data& r, NUINT id) { return (BYTE*) registry_get(&r, id); }
+    static BOOL set(Data& r, NUINT id, const BYTE* value) { return registry_set(&r, id, value); }
+    static BOOL clear(Data& r) { return succeeded(registry_clear(&r)); }
+    static NUINT count(const Data& r) { return r.cardinality; }
+    static NUINT slots(const Data& r) { return r.slots; }
+};
+
+enum RegistryKind { REGISTRY_HIT, REGISTRY_MISS, REGISTRY_SET, REGISTRY_RESIZE, REGISTRY_BATCH, REGISTRY_CLEAR };
+template<typename API>
+struct RegistryTrial {
+    RegistryKind kind;
+    NUINT n, width;
+};
+
+template<typename API>
+static BOOL registry_fill(typename API::Data& r, NUINT n, NUINT width) {
+    BYTE value[16];
+    for (NUINT i = 0; i < n; ++i) {
+        NUINT id = CATALYST_NUINT_MAX;
+        element(value, width, (BYTE) i);
+        if (!API::add(r, value, &id) || id != i) return FALSE;
+    }
+    return TRUE;
+}
+
+template<typename API>
+static BOOL registry_step(RegistryTrial<API>& t, typename API::Data& r, const BYTE* value) {
+    NUINT last = (NUINT) (t.n - (NUINT) 1);
+    switch (t.kind) {
+    case REGISTRY_HIT: {
+        const BYTE* slot = API::get(r, last);
+        if (slot == 0 || !API::contains(r, last)) return FALSE;
+        observed = slot[t.width - 1];
+        return TRUE;
+    }
+    case REGISTRY_MISS:
+        return !API::contains(r, t.n) && API::get(r, t.n) == 0 && API::remove(r, t.n) ? TRUE : FALSE;
+    case REGISTRY_SET: {
+        if (!API::set(r, last, value)) return FALSE;
+        const BYTE* slot = API::get(r, last);
+        if (slot == 0) return FALSE;
+        observed = slot[t.width - 1];
+        return TRUE;
+    }
+    case REGISTRY_RESIZE:
+        return API::expand(r, (NUINT) (t.n * (NUINT) 2)) && API::shrink(r) ? TRUE : FALSE;
+    case REGISTRY_BATCH:
+    case REGISTRY_CLEAR: {
+        // Fresh initialized domain per cycle prevents artificial identity reuse or exhaustion.
+        typename API::Data batch;
+        API::init(batch, t.width);
+        BOOL ok = API::expand(batch, t.n) && registry_fill<API>(batch, t.n, t.width) ? TRUE : FALSE;
+        if (ok && t.kind == REGISTRY_BATCH) {
+            for (NUINT i = 0; ok && i < t.n; ++i) {
+                const BYTE* slot = API::get(batch, i);
+                if (slot == 0) ok = FALSE;
+                else {
+                    observed = slot[t.width - 1];
+                    ok = API::remove(batch, i);
+                }
+            }
+        } else if (ok) ok = API::clear(batch);
+        if (ok && API::count(batch) != 0) ok = FALSE;
+        BOOL released = API::release(batch);
+        return ok && released ? TRUE : FALSE;
+    }
+    }
+    return FALSE;
+}
+
+template<typename API>
+static Measurement measure_registry(RegistryTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+    typename API::Data r;
+    API::init(r, t.width);
+    BOOL active = t.kind != REGISTRY_BATCH && t.kind != REGISTRY_CLEAR ? TRUE : FALSE;
+    BOOL ok = !active || (API::expand(r, t.n) && registry_fill<API>(r, t.n, t.width)) ? TRUE : FALSE;
+    BYTE value[16];
+    element(value, t.width, (BYTE) 0xA5);
+    BOOL (*volatile operation)(RegistryTrial<API>&, typename API::Data&, const BYTE*) = registry_step<API>;
+    const std::clock_t start = std::clock();
+    for (unsigned long i = 0; ok && i < calls; ++i) {
+        ok = operation(t, r, value);
+        observed = (BYTE) ok;
+    }
+    BOOL clockOk = elapsed(start, ticks);
+    if (ok && verify && active) {
+        ok = API::count(r) == t.n && API::slots(r) == t.n ? TRUE : FALSE;
+        BYTE expected[16];
+        for (NUINT i = 0; ok && i < t.n; ++i) {
+            element(expected, t.width, t.kind == REGISTRY_SET && i == (NUINT) (t.n - (NUINT) 1) ? (BYTE) 0xA5 : (BYTE) i);
+            const BYTE* slot = API::get(r, i);
+            ok = slot != 0 && API::contains(r, i) && ::memcmp(slot, expected, t.width) == 0 ? TRUE : FALSE;
+        }
+    }
+    if (!API::release(r)) ok = FALSE;
+    if (!ok) return MEASURE_FAIL;
+    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
+}
+
+static void benchmark_registries(Summary& summary) {
+    const char* labels[] = {"contains + get (hit)", "contains + get + deregister (miss)", "set + get", "expand + shrink", "init + expand + register/get/deregister batch + free", "init + expand + register batch + clear + free"};
+    const NUINT sizes[] = {5, 20,
+#if TARGET_SIZEOF_ADDRESS >= 2
+        129, 1025,
+#endif
+    };
+    std::printf("\nRegistry (independent paged C reference)\n");
+    for (BYTE k = 0; k < (BYTE) 6; ++k) {
+        std::printf("\n%s\n", labels[k]);
+        for (BYTE w = 0; w < sizeof(widths) / sizeof(widths[0]); ++w) {
+            for (BYTE i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+                NUINT n = sizes[i], width = widths[w];
+                if (n > (NUINT) (CATALYST_NUINT_MAX / width / (NUINT) 2) || n > (NUINT) (CATALYST_NUINT_MAX / (NUINT) sizeof(NUINT) / (NUINT) 2)) continue;
+                char label[48];
+                std::sprintf(label, "%lu slots; %lu B", (unsigned long) n, (unsigned long) width);
+                RegistryTrial<NativeRegistryAPI> native = { (RegistryKind) k, n, width };
+                RegistryTrial<CatalystRegistryAPI> comparison = { (RegistryKind) k, n, width };
+                benchmark_case(label, native, comparison, measure_registry<NativeRegistryAPI>, measure_registry<CatalystRegistryAPI>, 67108864UL, summary);
+            }
+        }
+    }
+}
+
 #endif
 
 int main() {
@@ -1981,6 +2276,7 @@ int main() {
     benchmark_sequence<NativeSequenceAPI<TRUE>, CatalystQueueAPI>("Queue (C circular-buffer reference)", TRUE, summary);
     benchmark_sequence<NativeSequenceAPI<FALSE>, CatalystStackAPI>("Stack (C contiguous reference)", FALSE, summary);
     benchmark_pools(summary);
+    benchmark_registries(summary);
     benchmark_hashset(summary);
     benchmark_hashmap(summary);
     Summary linear = { 0, 0, 0, 0, 0, 0, 0 };

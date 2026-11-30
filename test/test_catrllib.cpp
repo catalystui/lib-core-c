@@ -1125,6 +1125,108 @@ int main() {
         check(&failed, passed, "pointer-width Set search with unaligned keys and grouped/tail matches");
     }
 
+    // Registry: stable numeric identities, dense relocation, and reclaimed lookup pages.
+    {
+        REGISTRY registry;
+        registry_init(&registry, 1);
+        NUINT identity = CATALYST_NUINT_MAX;
+        BYTE value = 0xA5;
+        BOOL passed = registry.data == 0 && registry.keys == 0 && registry.pages == 0 && registry.size == 1 && registry.cardinality == 0 && registry.slots == 0 && registry.pslots == 0 && registry.next == 0 ? TRUE : FALSE;
+        passed = passed && matches(registry_register(&registry, &value, &identity), STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x02) && identity == CATALYST_NUINT_MAX;
+        passed = passed && matches(registry_expand(&registry, (NUINT) 20), STATUS_CODE_SUCCESS, 0x56, 0x06);
+        if (passed) {
+            passed = matches(registry_expand(&registry, (NUINT) 20), STATUS_CODE_SUCCESS_NOOP, 0x56, 0x01);
+            for (NUINT i = 0; passed && i < (NUINT) 20; ++i) {
+                value = (BYTE) i;
+                passed = matches(registry_register(&registry, &value, &identity), STATUS_CODE_SUCCESS, 0x50, 0x06) && identity == i;
+            }
+            if (passed) {
+                identity = CATALYST_NUINT_MAX;
+                passed = matches(registry_register(&registry, &value, &identity), STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x02) && identity == CATALYST_NUINT_MAX && registry.cardinality == 20 && registry.next == 20;
+            }
+            for (NUINT i = 0; passed && i < (NUINT) 16; ++i) {
+                passed = matches(registry_deregister(&registry, i), STATUS_CODE_SUCCESS, 0x51, 0x05) && !registry_contains(&registry, i) && registry_get(&registry, i) == 0;
+            }
+            for (NUINT i = 16; passed && i < (NUINT) 20; ++i) {
+                value = (BYTE) i;
+                passed = registry_contains(&registry, i) && value_matches(registry_get(&registry, i), &value, 1);
+            }
+            if (passed) {
+                POINTERW page = registry.pages;
+                POINTERW empty = page;
+                catmm_copy(&empty, page, (NUINT) sizeof(POINTERW));
+                passed = empty == 0 && registry.cardinality == 4 && registry.next == 20 && registry.pslots >= 2;
+            }
+            if (passed) {
+                value = 0xA5;
+                passed = matches(registry_deregister(&registry, 0), STATUS_CODE_SUCCESS_NOOP, 0x51, 0x02) &&
+                    matches(registry_deregister(&registry, CATALYST_NUINT_MAX), STATUS_CODE_SUCCESS_NOOP, 0x51, 0x01) &&
+                    registry_set(&registry, 18, &value) && !registry_set(&registry, 0, &value) &&
+                    value_matches(registry_get(&registry, 18), &value, 1) &&
+                    matches(registry_register(&registry, &value, &identity), STATUS_CODE_SUCCESS, 0x50, 0x06) && identity == 20 &&
+                    matches(registry_shrink(&registry), STATUS_CODE_SUCCESS, 0x57, 0x05) && registry.slots == 10;
+            }
+            if (passed) {
+                passed = matches(registry_clear(&registry), STATUS_CODE_SUCCESS, 0x55, 0x03) && registry.cardinality == 0 && registry.next == 21 &&
+                    matches(registry_clear(&registry), STATUS_CODE_SUCCESS_NOOP, 0x55, 0x01) &&
+                    matches(registry_shrink(&registry), STATUS_CODE_SUCCESS, 0x57, 0x05) && registry.pslots == 0 &&
+                    matches(registry_register(&registry, &value, &identity), STATUS_CODE_SUCCESS, 0x50, 0x06) && identity == 21 &&
+                    matches(registry_deregister(&registry, 22), STATUS_CODE_SUCCESS_NOOP, 0x51, 0x03);
+            }
+        }
+        RESULT released = registry_free(&registry);
+        passed = passed && matches(released, STATUS_CODE_SUCCESS, 0x58, 0x06) && registry.data == 0 && registry.keys == 0 && registry.pages == 0 && registry.slots == 0 && registry.pslots == 0 && registry.cardinality == 0 && registry.next == 22 && registry.size == 1;
+        passed = passed && matches(registry_free(&registry), STATUS_CODE_SUCCESS_NOOP, 0x58, 0x01);
+        if (passed) {
+            passed = matches(registry_expand(&registry, 1), STATUS_CODE_SUCCESS, 0x56, 0x06) &&
+                matches(registry_register(&registry, &value, &identity), STATUS_CODE_SUCCESS, 0x50, 0x06) && identity == 22 &&
+                !registry_contains(&registry, 21) && value_matches(registry_get(&registry, identity), &value, 1);
+            if (!status_code_is_success(registry_free(&registry).status)) passed = FALSE;
+        }
+        check(&failed, passed, "Registry page release, compaction, Results, clear, shrink and stable identities");
+    }
+
+    // Registry: finite identity space; reserve the maximum value as exhaustion, not a live identity.
+    {
+        REGISTRY registry;
+        registry_init(&registry, 1);
+        BOOL passed = matches(registry_expand(&registry, 1), STATUS_CODE_SUCCESS, 0x56, 0x06);
+        BYTE value = 0x5A;
+        NUINT identity = CATALYST_NUINT_MAX;
+        NUINT first = 0;
+#if TARGET_SIZEOF_VOID_P == 1
+        const NUINT limit = CATALYST_NUINT_MAX;
+#else
+        const NUINT limit = (NUINT) 65;
+#endif
+        for (NUINT i = 0; passed && i < limit; ++i) {
+            passed = matches(registry_register(&registry, &value, &identity), STATUS_CODE_SUCCESS, 0x50, 0x06) && identity == i &&
+                value_matches(registry_get(&registry, i), &value, 1) &&
+                matches(registry_deregister(&registry, i), STATUS_CODE_SUCCESS, 0x51, 0x05) && !registry_contains(&registry, first) && registry.cardinality == 0;
+        }
+#if TARGET_SIZEOF_VOID_P == 1
+        if (passed) {
+            identity = 0;
+            passed = matches(registry_register(&registry, &value, &identity), STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x01) && identity == 0 && registry.next == CATALYST_NUINT_MAX;
+        }
+#endif
+        if (!status_code_is_success(registry_free(&registry).status)) passed = FALSE;
+        check(&failed, passed, "Registry repeated page allocation and release without identity reuse");
+    }
+
+    // Registry: extent overflow must not modify the live collection.
+    {
+        REGISTRY registry;
+        registry_init(&registry, 2);
+        BOOL passed = matches(registry_expand(&registry, CATALYST_NUINT_MAX), STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x56, 0x02) && registry.data == 0 && registry.keys == 0 && registry.slots == 0;
+#if TARGET_SIZEOF_VOID_P > 1
+        registry_init(&registry, 1);
+        passed = passed && matches(registry_expand(&registry, CATALYST_NUINT_MAX), STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x56, 0x03);
+#endif
+        passed = passed && matches(registry_free(&registry), STATUS_CODE_SUCCESS_NOOP, 0x58, 0x01);
+        check(&failed, passed, "Registry element and reverse-key extent overflow");
+    }
+
     // ------------------------------------------------------------
     // Done
     // ------------------------------------------------------------
