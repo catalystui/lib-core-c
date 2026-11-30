@@ -19,7 +19,7 @@ Release allocations through their originating family: native (`catmm_alloc`, `ca
 
 The managed heap uses synchronized payload size classes, lazily initialized slots, and reusable slabs. Metadata is separate from payloads. Each class retains at most one empty slab; surplus empty slabs are released synchronously, while partially occupied slabs may retain storage.
 
-With at least four-byte addresses, slabs range from 4 KiB to 512 KiB and pooled payloads reach 64 KiB. Classes up to 32 bytes allow up to 1024 slots before extent rounding; other classes use a smaller limit. Two-byte addresses use smaller bounds. Larger requests bypass pooling; unsupported atomic or address representations use the native backend through the heap family. Exact classes and extents are implementation details; page rounding may increase mapped storage.
+With at least four-byte addresses, slabs range from 4 KiB to 512 KiB and pooled payloads reach 128 KiB. The largest class uses one slot per slab and retains at most one idle allocation. Classes up to 32 bytes allow up to 1024 slots before extent rounding; other classes use a smaller limit. Two-byte addresses use smaller bounds. Larger requests bypass pooling; unsupported atomic or address representations use the native backend through the heap family. Exact classes and extents are implementation details; page rounding may increase mapped storage.
 
 Managed resize retains backing capacity when the payload fits and occupies at least half the nominal capacity (the smallest class may be retained in full). Larger reductions may move to a smaller class. Growth zero-fills newly exposed bytes. Darwin direct resize reuses equal page extents, releases trailing pages on shrink, and attempts adjacent growth before allocating and copying.
 

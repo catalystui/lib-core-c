@@ -56,10 +56,14 @@ CATALYST_RESULT cattr_platform_process_free(POINTERW* state) {
  * THREAD EXECUTION
  * ------------------------------------------------------------------------------------------------- */
 
-struct CATTRLIB_WIN32_THREAD {
+struct CATTRLIB_WIN32_IDENTITY {
     CATTRLIB_THREAD_STATE common;
-    HANDLE handle;
     DWORD identity;
+    HANDLE handle;
+};
+
+struct CATTRLIB_WIN32_THREAD {
+    CATTRLIB_WIN32_IDENTITY capture;
     SRWLOCK gate;
 };
 
@@ -78,14 +82,15 @@ CATALYST_RESULT cattr_platform_thread_create(POINTERW* state) {
     RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_WIN32_THREAD));
     if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0x0A, 0x01, allocation.detail);
     CATTRLIB_WIN32_THREAD* thread = (CATTRLIB_WIN32_THREAD*) *state;
-    thread->handle = 0;
+    thread->capture.handle = 0;
     return RESULT(STATUS_CODE_SUCCESS, 0x0A, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_thread_current(POINTERW* state) {
-    RESULT allocation = cattr_platform_thread_create(state);
+    RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_WIN32_IDENTITY));
     if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0x03, 0x01, allocation.detail);
-    CATTRLIB_WIN32_THREAD* thread = (CATTRLIB_WIN32_THREAD*) *state;
+    CATTRLIB_WIN32_IDENTITY* thread = (CATTRLIB_WIN32_IDENTITY*) *state;
+    thread->handle = 0;
     thread->identity = GetCurrentThreadId();
     return RESULT(STATUS_CODE_SUCCESS, 0x03, 0x02, 0);
 }
@@ -94,15 +99,15 @@ CATALYST_RESULT cattr_platform_thread_start(THREAD* owner) {
     CATTRLIB_WIN32_THREAD* thread = (CATTRLIB_WIN32_THREAD*) owner->state;
     InitializeSRWLock(&thread->gate);
     AcquireSRWLockExclusive(&thread->gate);
-    thread->handle = CreateThread(0, 0, cattr_win32_entry, owner, 0, &thread->identity);
-    DWORD error = thread->handle == 0 ? GetLastError() : ERROR_SUCCESS;
+    thread->capture.handle = CreateThread(0, 0, cattr_win32_entry, owner, 0, &thread->capture.identity);
+    DWORD error = thread->capture.handle == 0 ? GetLastError() : ERROR_SUCCESS;
     ReleaseSRWLockExclusive(&thread->gate);
-    if (thread->handle == 0) return RESULT(cattr_win32_status(error), 0x04, 0x02, 0);
+    if (thread->capture.handle == 0) return RESULT(cattr_win32_status(error), 0x04, 0x02, 0);
     return RESULT(STATUS_CODE_SUCCESS, 0x04, 0x03, 0);
 }
 
 CATALYST_RESULT cattr_platform_thread_wait(POINTERW state) {
-    DWORD wait = WaitForSingleObject(((CATTRLIB_WIN32_THREAD*) state)->handle, INFINITE);
+    DWORD wait = WaitForSingleObject(((CATTRLIB_WIN32_IDENTITY*) state)->handle, INFINITE);
     if (wait == WAIT_FAILED) return RESULT(cattr_win32_status(GetLastError()), 0x05, 0x01, 0);
     if (wait != WAIT_OBJECT_0) return RESULT(STATUS_CODE_ERROR_INVALID_STATE, 0x05, 0x02, 0);
     return RESULT(STATUS_CODE_SUCCESS, 0x05, 0x03, 0);
@@ -111,26 +116,26 @@ CATALYST_RESULT cattr_platform_thread_wait(POINTERW state) {
 /* A Windows ID can be reused once a thread exits, even before its handle
  * is closed. Do not identify an exited created thread as a live capture.
  * Captured identities are borrowed and their original thread must be live. */
-static CATALYST_BOOL cattr_win32_thread_live(const CATTRLIB_WIN32_THREAD* thread) {
+static CATALYST_BOOL cattr_win32_thread_live(const CATTRLIB_WIN32_IDENTITY* thread) {
     return thread->handle == 0 || WaitForSingleObject(thread->handle, 0) == WAIT_TIMEOUT
         ? CATALYST_TRUE : CATALYST_FALSE;
 }
 
 CATALYST_BOOL cattr_platform_thread_equals(POINTER first, POINTER second) {
-    const CATTRLIB_WIN32_THREAD* a = (const CATTRLIB_WIN32_THREAD*) first;
-    const CATTRLIB_WIN32_THREAD* b = (const CATTRLIB_WIN32_THREAD*) second;
+    const CATTRLIB_WIN32_IDENTITY* a = (const CATTRLIB_WIN32_IDENTITY*) first;
+    const CATTRLIB_WIN32_IDENTITY* b = (const CATTRLIB_WIN32_IDENTITY*) second;
     return a->identity == b->identity && cattr_win32_thread_live(a) && cattr_win32_thread_live(b)
         ? CATALYST_TRUE : CATALYST_FALSE;
 }
 
 CATALYST_BOOL cattr_platform_thread_is_current(POINTER state) {
-    const CATTRLIB_WIN32_THREAD* thread = (const CATTRLIB_WIN32_THREAD*) state;
+    const CATTRLIB_WIN32_IDENTITY* thread = (const CATTRLIB_WIN32_IDENTITY*) state;
     return thread->identity == GetCurrentThreadId() && cattr_win32_thread_live(thread)
         ? CATALYST_TRUE : CATALYST_FALSE;
 }
 
 CATALYST_RESULT cattr_platform_thread_free(POINTERW* state) {
-    CATTRLIB_WIN32_THREAD* thread = (CATTRLIB_WIN32_THREAD*) *state;
+    CATTRLIB_WIN32_IDENTITY* thread = (CATTRLIB_WIN32_IDENTITY*) *state;
     if (thread->handle != 0) {
         if (!CloseHandle(thread->handle)) return RESULT(cattr_win32_status(GetLastError()), 0x06, 0x01, 0);
         thread->handle = 0;
@@ -172,8 +177,6 @@ void cattr_platform_monitor_notify(POINTERW state) {
 
 CATALYST_RESULT cattr_platform_monitor_wait(POINTERW state, NUINT timeout, CATALYST_BOOL (*ready)(POINTERW), POINTERW arguments) {
     CATTRLIB_WIN32_MONITOR* monitor = (CATTRLIB_WIN32_MONITOR*) state;
-    if (ready(arguments)) return RESULT(STATUS_CODE_SUCCESS, 0x08, 0x01, 0);
-    if (timeout == 0) return RESULT(STATUS_CODE_ERROR_TIMEOUT, 0x08, 0x02, 0);
     ULONGLONG previous = timeout != CATALYST_NUINT_MAX ? GetTickCount64() : 0;
     NUINT remaining = timeout;
     for (;;) {

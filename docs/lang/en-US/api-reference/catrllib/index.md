@@ -434,7 +434,7 @@ typedef struct CATRLLIB_HASHSET {
 
 **C++ equivalent:** `catalyst::HASHSET`.
 
-Owns its element and bucket storage. Lookup uses bytewise hashing and equality with linear probing; collisions do not imply equality. Removal may move the last live member into the removed slot and repair the index. Stored members must not be modified directly. Partial resize or cleanup may leave extra owned storage; use current pointers after any resize or free attempt.
+Owns its element and bucket storage. With at least 256 buckets, a single-byte key addresses its bucket directly. Other keys use bytewise hashing and equality with linear probing. Removal may move the last live member into the removed slot and repair the index. Stored members must not be modified directly. Partial resize or cleanup may leave extra owned storage; use current pointers after any resize or free attempt.
 
 ### CATRLLIB_HASHMAP
 
@@ -466,7 +466,7 @@ typedef struct CATRLLIB_HASHMAP {
 
 **C++ equivalent:** `catalyst::HASHMAP`.
 
-Owns its key, value, and bucket storage. Lookup uses bytewise hashing and equality with linear probing; collisions do not imply equality. Removal may move the last live association into the removed slot and repair the index. Keys must not be modified directly; associated values may be modified. Partial resize or cleanup may leave extra owned storage; use current pointers after any resize or free attempt.
+Owns its key, value, and bucket storage. With at least 256 buckets, a single-byte key addresses its bucket directly. Other keys use bytewise hashing and equality with linear probing. Removal may move the last live association into the removed slot and repair the index. Keys must not be modified directly; associated values may be modified. Partial resize or cleanup may leave extra owned storage; use current pointers after any resize or free attempt.
 
 ## Functions
 

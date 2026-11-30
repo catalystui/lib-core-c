@@ -87,8 +87,7 @@ void catrl_set_init(CATRLLIB_SET* set, CATALYST_NUINT size) {
 
 CATALYST_BOOL catrl_set_add(CATRLLIB_SET* set, CATMMLIB_POINTER element) {
     if (catrl_find(set->data, set->cardinality, set->size, element) != set->cardinality) return FALSE;
-    catrl_store((BYTE*) set->data + (NUINT) (set->cardinality * set->size), element, set->size);
-    ++set->cardinality;
+    catrl_set_append_known(set, element);
     return TRUE;
 }
 
@@ -249,8 +248,7 @@ void catrl_array_init(CATRLLIB_ARRAY* array, CATALYST_NUINT size) {
 }
 
 void catrl_array_add(CATRLLIB_ARRAY* array, CATMMLIB_POINTER element) {
-    catrl_store((BYTE*) array->data + (NUINT) (array->length * array->size), element, array->size);
-    ++array->length;
+    catrl_array_append(array, element, array->size);
 }
 
 void catrl_array_insert(CATRLLIB_ARRAY* array, CATALYST_NUINT index, CATMMLIB_POINTER element) {
@@ -264,11 +262,7 @@ void catrl_array_insert(CATRLLIB_ARRAY* array, CATALYST_NUINT index, CATMMLIB_PO
 }
 
 void catrl_array_remove(CATRLLIB_ARRAY* array, CATALYST_NUINT index) {
-    --array->length;
-    if (index < array->length) {
-        BYTE* destination = (BYTE*) array->data + (NUINT) (index * array->size);
-        catmm_move(destination, destination + array->size, (NUINT) ((array->length - index) * array->size));
-    }
+    catrl_array_remove_at(array, index, array->size);
 }
 
 CATALYST_BOOL catrl_array_contains(const CATRLLIB_ARRAY* array, CATMMLIB_POINTER element) {
@@ -343,9 +337,8 @@ typedef struct CATRLLIB_STREAM_CHUNK {
 } CATRLLIB_STREAM_CHUNK;
 
 typedef struct CATRLLIB_STREAM_MEMORY {
-    NUINT lifetime;
     NUINT cursor;
-    CATRLLIB_STREAM_CHUNK spare;
+    NUINT lifetime;
 } CATRLLIB_STREAM_MEMORY;
 
 /* Copy fixed-size private descriptors through aligned locals. Compiler
@@ -361,31 +354,10 @@ static inline void catrl_stream_copy(POINTERW output, POINTER input) {
 #endif
 }
 
-/* Initialized bookkeeping and its aligned local representation. Lifetime
- * is immutable. On compilers with layout offsets, write only the changed
- * suffix or spare descriptor without assuming struct packing. */
-static inline void catrl_stream_write_cursor(BYTE* bookkeeping, const CATRLLIB_STREAM_MEMORY* memory) {
-#if defined(__GNUC__) || defined(__clang__)
-    const NUINT offset = (NUINT) __builtin_offsetof(CATRLLIB_STREAM_MEMORY, cursor);
-    catrl_stream_copy<(NUINT) (sizeof(CATRLLIB_STREAM_MEMORY) - __builtin_offsetof(CATRLLIB_STREAM_MEMORY, cursor))>(
-        bookkeeping + offset, (const BYTE*) memory + offset);
-#else
-    catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_MEMORY)>(bookkeeping, memory);
-#endif
-}
-
-static inline void catrl_stream_write_spare(BYTE* bookkeeping, const CATRLLIB_STREAM_MEMORY* memory) {
-#if defined(__GNUC__) || defined(__clang__)
-    const NUINT offset = (NUINT) __builtin_offsetof(CATRLLIB_STREAM_MEMORY, spare);
-    catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(bookkeeping + offset, &memory->spare);
-#else
-    catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_MEMORY)>(bookkeeping, memory);
-#endif
-}
-
-/* Initialized, non-freed Stream; index < its stored lifetime. The complete descriptor extent was checked at initialization. */
-static BYTE* catrl_stream_slot(CATRLLIB_STREAM* stream, NUINT index) {
-    return (BYTE*) stream->state + stream->ssize + (NUINT) sizeof(CATRLLIB_STREAM_MEMORY) + (NUINT) (index * (NUINT) sizeof(CATRLLIB_STREAM_CHUNK));
+/* Retained chunks and one scratch slot form a ring. The cursor always
+ * identifies the scratch slot; publication advances it to the oldest chunk. */
+static inline BYTE* catrl_stream_slot(BYTE* bookkeeping, NUINT index) {
+    return bookkeeping + (NUINT) sizeof(CATRLLIB_STREAM_MEMORY) + (NUINT) (index * (NUINT) sizeof(CATRLLIB_STREAM_CHUNK));
 }
 
 /* Result operations: init 01 private extent overflow, 02 state extent overflow, 03 slot extent overflow, 04 allocation failure, 05 success; next 01 required growth failure, 02 rejected managed chunk, 03 producer outcome, 04 optional shrink warning (detail = dependency status), 05 fatal shrink failure (status/detail retained); free 01 no-op, 02 slot release failure, 03 spare release failure, 04 state release failure, 05 success. */
@@ -395,10 +367,10 @@ CATALYST_RESULT catrl_stream_init(CATRLLIB_STREAM* stream, CATALYST_NUINT ssize,
     stream->state = 0;
     stream->ssize = 0;
     stream->next = 0;
-    if (sizeof(CATRLLIB_STREAM_MEMORY) > CATALYST_NUINT_MAX || sizeof(CATRLLIB_STREAM_CHUNK) > CATALYST_NUINT_MAX) {
+    if (sizeof(CATRLLIB_STREAM_CHUNK) > CATALYST_NUINT_MAX || sizeof(CATRLLIB_STREAM_MEMORY) > CATALYST_NUINT_MAX - sizeof(CATRLLIB_STREAM_CHUNK)) {
         return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x21, 0x01, 0);
     }
-    NUINT headerSize = (NUINT) sizeof(CATRLLIB_STREAM_MEMORY);
+    NUINT headerSize = (NUINT) (sizeof(CATRLLIB_STREAM_MEMORY) + sizeof(CATRLLIB_STREAM_CHUNK));
     NUINT slotSize = (NUINT) sizeof(CATRLLIB_STREAM_CHUNK);
     if (ssize > (NUINT) (CATALYST_NUINT_MAX - headerSize)) {
         return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x21, 0x02, 0);
@@ -416,12 +388,12 @@ CATALYST_RESULT catrl_stream_init(CATRLLIB_STREAM* stream, CATALYST_NUINT ssize,
     CATRLLIB_STREAM_MEMORY memory;
     memory.lifetime = lifetime;
     memory.cursor = 0;
-    memory.spare.data = 0;
-    memory.spare.capacity = 0;
-    catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_MEMORY)>((BYTE*) stream->state + ssize, &memory);
+    BYTE* bookkeeping = (BYTE*) stream->state + ssize;
+    catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_MEMORY)>(bookkeeping, &memory);
     /* Zero-filled storage need not represent null pointers. */
-    for (NUINT index = 0; index < lifetime; ++index) {
-        catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(catrl_stream_slot(stream, index), &memory.spare);
+    CATRLLIB_STREAM_CHUNK empty = {0, 0};
+    for (NUINT index = 0; index <= lifetime; ++index) {
+        catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(catrl_stream_slot(bookkeeping, index), &empty);
     }
     return RESULT(STATUS_CODE_SUCCESS, 0x21, 0x05, 0);
 }
@@ -432,9 +404,11 @@ CATALYST_RESULT catrl_stream_next(CATRLLIB_STREAM* stream, CATALYST_NUINT csize,
     BYTE* bookkeeping = (BYTE*) stream->state + stream->ssize;
     catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_MEMORY)>(&memory, bookkeeping);
     NUINT required = csize == 0 ? (NUINT) 1 : csize;
-    NUINT capacity = memory.spare.capacity;
-    if (capacity < required) {
-        if (capacity == 0) capacity = 1;
+    BYTE* slot = catrl_stream_slot(bookkeeping, memory.cursor);
+    CATRLLIB_STREAM_CHUNK chunk;
+    catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(&chunk, slot);
+    if (chunk.capacity < required) {
+        NUINT capacity = chunk.capacity == 0 ? (NUINT) 1 : chunk.capacity;
         while (capacity < required) {
             if (capacity > (NUINT) (CATALYST_NUINT_MAX / (NUINT) 2)) {
                 capacity = required;
@@ -442,40 +416,34 @@ CATALYST_RESULT catrl_stream_next(CATRLLIB_STREAM* stream, CATALYST_NUINT csize,
             }
             capacity = (NUINT) (capacity * (NUINT) 2);
         }
-        RESULT resize = catmm_heap_realloc(&memory.spare.data, capacity);
+        RESULT resize = catmm_heap_realloc(&chunk.data, capacity);
         if (!status_code_is_success(resize.status)) {
             return RESULT(resize.status, 0x22, 0x01, resize.detail);
         }
-        memory.spare.capacity = capacity;
-        /* Keep replacement ownership reachable before invoking producer code. */
-        catrl_stream_write_spare(bookkeeping, &memory);
+        chunk.capacity = capacity;
+        catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(slot, &chunk);
     }
-    RESULT production = stream->next(stream, memory.spare.data, csize);
+    RESULT production = stream->next(stream, chunk.data, csize);
     if (production.status == STATUS_CODE_SUCCESS) {
-        CATRLLIB_STREAM_CHUNK expired;
-        BYTE* slot = bookkeeping + (NUINT) sizeof(CATRLLIB_STREAM_MEMORY) +
-            (NUINT) (memory.cursor * (NUINT) sizeof(CATRLLIB_STREAM_CHUNK));
-        catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(&expired, slot);
-        catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(slot, &memory.spare);
-        *output = memory.spare.data;
-        memory.spare = expired;
-        ++memory.cursor;
-        if (memory.cursor == memory.lifetime) memory.cursor = 0;
-        /* Only the expired chunk is now scratch; never resize the published chunk or a retained slot. Quarter utilization provides hysteresis before halving. */
-        if (required <= (NUINT) (memory.spare.capacity / (NUINT) 4)) {
-            NUINT smaller = (NUINT) (memory.spare.capacity / (NUINT) 2);
-            RESULT shrink = catmm_heap_realloc(&memory.spare.data, smaller);
+        *output = chunk.data;
+        memory.cursor = memory.cursor == memory.lifetime ? (NUINT) 0 : (NUINT) (memory.cursor + (NUINT) 1);
+        catrl_stream_copy<(NUINT) sizeof(NUINT)>(bookkeeping, &memory.cursor);
+        /* Only the expired slot can shrink. The published chunk and all
+         * retained descriptors stay in place, including on shrink failure. */
+        slot = catrl_stream_slot(bookkeeping, memory.cursor);
+        catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(&chunk, slot);
+        if (required <= (NUINT) (chunk.capacity / (NUINT) 4)) {
+            NUINT smaller = (NUINT) (chunk.capacity / (NUINT) 2);
+            RESULT shrink = catmm_heap_realloc(&chunk.data, smaller);
             if (!status_code_is_success(shrink.status)) {
-                // Production is already published; commit the rotated state even on failure.
-                catrl_stream_write_cursor(bookkeeping, &memory);
                 if (status_code_is_fatal(shrink.status)) {
                     return RESULT(shrink.status, 0x22, 0x05, shrink.detail);
                 }
                 return RESULT(STATUS_CODE_WARNING, 0x22, 0x04, shrink.status);
             }
-            memory.spare.capacity = smaller;
+            chunk.capacity = smaller;
+            catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(slot, &chunk);
         }
-        catrl_stream_write_cursor(bookkeeping, &memory);
     }
     /* Map producer csize to public argument 1; rejecting the managed chunk indicates invalid internal state. */
     if (production.status == STATUS_CODE_ERROR_INVALID_ARGUMENT) {
@@ -496,9 +464,10 @@ CATALYST_RESULT catrl_stream_free(CATRLLIB_STREAM* stream) {
     CATRLLIB_STREAM_MEMORY memory;
     BYTE* bookkeeping = (BYTE*) stream->state + stream->ssize;
     catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_MEMORY)>(&memory, bookkeeping);
-    for (NUINT index = 0; index < memory.lifetime; ++index) {
+    for (NUINT index = 0; index <= memory.lifetime; ++index) {
+        if (index == memory.cursor) continue;
+        BYTE* slot = catrl_stream_slot(bookkeeping, index);
         CATRLLIB_STREAM_CHUNK chunk;
-        BYTE* slot = catrl_stream_slot(stream, index);
         catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(&chunk, slot);
         if (chunk.data != 0) {
             RESULT release = catmm_heap_free(chunk.data);
@@ -510,14 +479,17 @@ CATALYST_RESULT catrl_stream_free(CATRLLIB_STREAM* stream) {
             catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(slot, &chunk);
         }
     }
-    if (memory.spare.data != 0) {
-        RESULT release = catmm_heap_free(memory.spare.data);
+    BYTE* slot = catrl_stream_slot(bookkeeping, memory.cursor);
+    CATRLLIB_STREAM_CHUNK spare;
+    catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(&spare, slot);
+    if (spare.data != 0) {
+        RESULT release = catmm_heap_free(spare.data);
         if (!status_code_is_success(release.status)) {
             return RESULT(release.status, 0x23, 0x03, release.detail);
         }
-        memory.spare.data = 0;
-        memory.spare.capacity = 0;
-        catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_MEMORY)>(bookkeeping, &memory);
+        spare.data = 0;
+        spare.capacity = 0;
+        catrl_stream_copy<(NUINT) sizeof(CATRLLIB_STREAM_CHUNK)>(slot, &spare);
     }
     RESULT release = catmm_heap_free(stream->state);
     if (!status_code_is_success(release.status)) {
@@ -591,9 +563,9 @@ static void catrl_queue_normalize(CATRLLIB_QUEUE* queue, NUINT extra) {
     } else {
         NUINT prefix = (NUINT) (live - tail);
         if (prefix <= extra && (prefix <= tail || tail > extra)) {
-            catmm_copy(data + extent, data, prefix);
-            catmm_move(data, data + offset, tail);
-            catmm_copy(data + tail, data + extent, prefix);
+            /* Staging the prefix after the old end makes the live range contiguous. */
+            catrl_store(data + extent, data, prefix);
+            catmm_move(data, data + offset, live);
         } else if (tail <= extra) {
             catmm_copy(data + extent, data + offset, tail);
             catmm_move(data + tail, data, prefix);
@@ -616,21 +588,11 @@ void catrl_queue_init(CATRLLIB_QUEUE* queue, CATALYST_NUINT size) {
 }
 
 void catrl_queue_enqueue(CATRLLIB_QUEUE* queue, CATMMLIB_POINTER element) {
-    NUINT remaining = (NUINT) (queue->capacity - queue->head);
-    NUINT tail = queue->length < remaining
-        ? (NUINT) (queue->head + queue->length)
-        : (NUINT) (queue->length - remaining);
-    catrl_store((BYTE*) queue->data + (NUINT) (tail * queue->size), element, queue->size);
-    ++queue->length;
+    catrl_queue_push_back(queue, element, queue->size);
 }
 
 CATALYST_BOOL catrl_queue_dequeue(CATRLLIB_QUEUE* queue, CATMMLIB_POINTERW output) {
-    if (queue->length == 0) return FALSE;
-    catrl_store(output, (const BYTE*) queue->data + (NUINT) (queue->head * queue->size), queue->size);
-    --queue->length;
-    ++queue->head;
-    if (queue->length == 0 || queue->head == queue->capacity) queue->head = 0;
-    return TRUE;
+    return catrl_queue_pop_front(queue, output, queue->size);
 }
 
 CATMMLIB_POINTERW catrl_queue_peek(CATRLLIB_QUEUE* queue) {
@@ -790,24 +752,18 @@ CATALYST_BOOL catrl_pool_acquire(CATRLLIB_POOL* pool, CATALYST_NUINT* index) {
             i = (NUINT) (i + width);
         }
 #endif
-        /* A free logical slot exists, so the first zero bit is not padding. */
+        /* A free logical slot exists, so the first zero bit is not padding.
+         * The initial full byte was already tested for sub-word pools. */
+        if (i == 0) i = (NUINT) 1;
         while (occupied[i] == CATALYST_BYTE_MAX) ++i;
         bits = occupied[i];
     }
-    BYTE available = (BYTE) ~bits;
-    BYTE bit = 0;
-    if ((available & (BYTE) 1) == 0) {
-        if ((available & (BYTE) 0x0F) == 0) {
-            available = (BYTE) (available >> 4);
-            bit = 4;
-        }
-        if ((available & (BYTE) 0x03) == 0) {
-            available = (BYTE) (available >> 2);
-            bit = (BYTE) (bit + (BYTE) 2);
-        }
-        if ((available & (BYTE) 1) == 0) ++bit;
-    }
-    occupied[i] = (BYTE) (bits | (BYTE) ((BYTE) 1 << bit));
+    /* Index the first zero bit within a non-full nibble. Setting that
+     * bit amounts to carrying one through the low run of occupied bits. */
+    static const BYTE firstFree[16] = {0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4};
+    BYTE low = (BYTE) (bits & (BYTE) 0x0F);
+    BYTE bit = low == (BYTE) 0x0F ? (BYTE) ((BYTE) 4 + firstFree[bits >> 4]) : firstFree[low];
+    occupied[i] = (BYTE) (bits | (BYTE) (bits + (BYTE) 1));
     ++pool->cardinality;
     *index = (NUINT) (i * (NUINT) 8 + (NUINT) bit);
     return TRUE;
@@ -817,7 +773,8 @@ CATALYST_BOOL catrl_pool_acquire(CATRLLIB_POOL* pool, CATALYST_NUINT* index) {
  * reading the bitmap. A free or out-of-range slot is ordinarily absent. */
 static inline BOOL catrl_pool_is_occupied(const CATRLLIB_POOL* pool, NUINT index) {
     if (index >= pool->capacity) return FALSE;
-    return (((const BYTE*) pool->occupied)[index / (NUINT) 8] & catrl_pool_mask(index)) != 0 ? TRUE : FALSE;
+    BYTE bits = ((const BYTE*) pool->occupied)[index / (NUINT) 8];
+    return (BOOL) ((bits >> (BYTE) (index % (NUINT) 8)) & TRUE);
 }
 
 CATALYST_BOOL catrl_pool_contains(const CATRLLIB_POOL* pool, CATALYST_NUINT index) {
@@ -837,7 +794,7 @@ CATALYST_BOOL catrl_pool_release(CATRLLIB_POOL* pool, CATALYST_NUINT index) {
 
 CATMMLIB_POINTERW catrl_pool_get(CATRLLIB_POOL* pool, CATALYST_NUINT index) {
     if (!catrl_pool_is_occupied(pool, index)) return 0;
-    return (BYTE*) pool->data + (NUINT) (index * pool->size);
+    return catrl_pool_slot(pool, index);
 }
 
 void catrl_pool_clear(CATRLLIB_POOL* pool) {
@@ -869,9 +826,12 @@ CATALYST_RESULT catrl_pool_expand(CATRLLIB_POOL* pool, CATALYST_NUINT capacity) 
 }
 
 CATALYST_RESULT catrl_pool_shrink(CATRLLIB_POOL* pool) {
+    if (pool->cardinality == pool->capacity || (pool->cardinality != 0 && catrl_pool_is_occupied(pool, (NUINT) (pool->capacity - (NUINT) 1)))) {
+        return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x3B, 0x01, 0);
+    }
     NUINT capacity = catrl_shrink_capacity(pool->capacity, pool->cardinality);
-    /* Never truncate a live index. Skip empty bitmap bytes when seeking the last live slot. */
-    NUINT end = pool->capacity;
+    /* The last slot is free. Skip empty bytes when seeking the last live slot. */
+    NUINT end = (NUINT) (pool->capacity - (NUINT) 1);
     if (pool->cardinality != 0) {
         const BYTE* occupied = (const BYTE*) pool->occupied;
         while (end > capacity) {
@@ -887,9 +847,6 @@ CATALYST_RESULT catrl_pool_shrink(CATRLLIB_POOL* pool) {
                 --end;
             }
         }
-    }
-    if (capacity == pool->capacity) {
-        return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x3B, 0x01, 0);
     }
     NUINT old_bytes = catrl_pool_bitmap_size(pool->capacity);
     RESULT data = catmm_heap_realloc(&pool->data, (NUINT) (capacity * pool->size));
@@ -964,6 +921,9 @@ static inline NUINT catrl_registry_offset(NUINT identity) {
 }
 
 static inline NUINT catrl_registry_find(const CATRLLIB_REGISTRY* registry, NUINT identity) {
+    if (identity >= registry->next) return 0;
+    /* Without any removals, every issued identity is its dense index. */
+    if (registry->cardinality == registry->next) return (NUINT) (identity + (NUINT) 1);
     NUINT pageIndex = (NUINT) (identity / catrl_registry_page_size);
     if (pageIndex >= registry->pslots) return 0;
     POINTER page = catrl_registry_page(registry->pages, pageIndex);
@@ -983,10 +943,12 @@ void catrl_registry_init(CATRLLIB_REGISTRY* registry, CATALYST_NUINT size) {
 }
 
 CATALYST_RESULT catrl_registry_register(CATRLLIB_REGISTRY* registry, CATMMLIB_POINTER element, CATALYST_NUINT* identity) {
-    if (registry->next == CATALYST_NUINT_MAX) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x01, 0);
-    if (registry->cardinality == registry->slots) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x02, 0);
+    const NUINT next = registry->next;
+    const NUINT count = registry->cardinality;
+    if (next == CATALYST_NUINT_MAX) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x01, 0);
+    if (count == registry->slots) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x02, 0);
 
-    NUINT pageIndex = (NUINT) (registry->next / catrl_registry_page_size);
+    NUINT pageIndex = (NUINT) (next / catrl_registry_page_size);
     if (pageIndex >= registry->pslots) {
         NUINT required = (NUINT) (pageIndex + (NUINT) 1);
         NUINT limit = (NUINT) (CATALYST_NUINT_MAX / (NUINT) sizeof(POINTERW));
@@ -1006,13 +968,13 @@ CATALYST_RESULT catrl_registry_register(CATRLLIB_REGISTRY* registry, CATMMLIB_PO
         catrl_registry_write_page(registry->pages, pageIndex, page);
     }
 
-    catrl_store((BYTE*) registry->data + (NUINT) (registry->cardinality * registry->size), element, registry->size);
-    catrl_registry_write_word(registry->keys, registry->cardinality, registry->next);
-    ++registry->cardinality;
-    catrl_registry_write_word(page, catrl_registry_offset(registry->next), registry->cardinality);
+    catrl_store((BYTE*) registry->data + (NUINT) (count * registry->size), element, registry->size);
+    catrl_registry_write_word(registry->keys, count, next);
+    registry->cardinality = (NUINT) (count + (NUINT) 1);
+    catrl_registry_write_word(page, catrl_registry_offset(next), (NUINT) (count + (NUINT) 1));
     catrl_registry_write_word(page, 0, (NUINT) (catrl_registry_word(page, 0) + (NUINT) 1));
-    *identity = registry->next;
-    ++registry->next;
+    *identity = next;
+    registry->next = (NUINT) (next + (NUINT) 1);
     return RESULT(STATUS_CODE_SUCCESS, 0x50, 0x06, 0);
 }
 
@@ -1066,22 +1028,35 @@ CATALYST_BOOL catrl_registry_set(CATRLLIB_REGISTRY* registry, CATALYST_NUINT ide
 
 CATALYST_RESULT catrl_registry_clear(CATRLLIB_REGISTRY* registry) {
     if (registry->cardinality == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x55, 0x01, 0);
-    /* Remove from the dense tail: its reverse mapping establishes the
-     * live entry, so no existence check or element relocation is needed. */
+    /* Before the first removal, each page covers a contiguous dense tail
+     * when visited in reverse. Release those pages without clearing words
+     * that will be discarded. Otherwise follow the reverse keys as usual. */
+    const BOOL sequential = registry->cardinality == registry->next ? TRUE : FALSE;
     while (registry->cardinality != 0) {
-        NUINT identity = catrl_registry_word(registry->keys, (NUINT) (registry->cardinality - (NUINT) 1));
+        NUINT last = (NUINT) (registry->cardinality - (NUINT) 1);
+        NUINT identity = sequential ? last : catrl_registry_word(registry->keys, last);
         NUINT pageIndex = (NUINT) (identity / catrl_registry_page_size);
         POINTERW page = catrl_registry_page(registry->pages, pageIndex);
         NUINT count = catrl_registry_word(page, 0);
-        if (count == (NUINT) 1) {
+        if (sequential || count == (NUINT) 1) {
             RESULT release = catmm_heap_free(page);
-            if (!status_code_is_success(release.status)) return RESULT(release.status, 0x55, 0x02, release.detail);
+            if (!status_code_is_success(release.status)) {
+                /* Preserve tail-by-tail progress up to the failed final release. */
+                while (count > (NUINT) 1) {
+                    catrl_registry_write_word(page, count, 0);
+                    --count;
+                    --registry->cardinality;
+                }
+                catrl_registry_write_word(page, 0, count);
+                return RESULT(release.status, 0x55, 0x02, release.detail);
+            }
             catrl_registry_write_page(registry->pages, pageIndex, 0);
+            registry->cardinality = (NUINT) (registry->cardinality - count);
         } else {
             catrl_registry_write_word(page, catrl_registry_offset(identity), 0);
             catrl_registry_write_word(page, 0, (NUINT) (count - (NUINT) 1));
+            --registry->cardinality;
         }
-        --registry->cardinality;
     }
     return RESULT(STATUS_CODE_SUCCESS, 0x55, 0x03, 0);
 }
@@ -1101,7 +1076,7 @@ CATALYST_RESULT catrl_registry_expand(CATRLLIB_REGISTRY* registry, CATALYST_NUIN
 
 CATALYST_RESULT catrl_registry_shrink(CATRLLIB_REGISTRY* registry) {
     NUINT slots = catrl_shrink_capacity(registry->slots, registry->cardinality);
-    NUINT pslots = registry->pslots;
+    NUINT pslots = registry->cardinality == 0 ? (NUINT) 0 : registry->pslots;
     while (pslots != 0 && catrl_registry_page(registry->pages, (NUINT) (pslots - (NUINT) 1)) == 0) --pslots;
     if (slots == registry->slots && pslots == registry->pslots) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x57, 0x01, 0);
 
@@ -1182,6 +1157,7 @@ static NUINT catrl_hash(POINTER key, NUINT size) {
     const NUINT prime = (NUINT) 0x13;
 #endif
     const BYTE* bytes = (const BYTE*) key;
+    if (size == (NUINT) 1) return (NUINT) ((NUINT) (hash ^ (NUINT) bytes[0]) * prime);
 #if CATALYST_SUPPORTS_32BIT && TARGET_SIZEOF_VOID_P >= 4
     /* Preserve FNV-1a's byte order and modular arithmetic while reducing
      * loop control overhead for common multi-byte keys. */
@@ -1200,6 +1176,26 @@ static NUINT catrl_hash(POINTER key, NUINT size) {
         --size;
     }
     return hash;
+}
+
+/* Each possible byte has its own home when the ring can represent the
+ * entire byte domain. Smaller rings and multi-byte keys retain FNV-1a. */
+static inline BOOL catrl_hash_direct_byte(NUINT size, NUINT capacity) {
+#if TARGET_SIZEOF_VOID_P > 1
+    return size == (NUINT) 1 && capacity > (NUINT) CATALYST_BYTE_MAX ? TRUE : FALSE;
+#else
+    (void) size;
+    (void) capacity;
+    return FALSE;
+#endif
+}
+
+/* The caller has established a nonempty bucket ring. */
+static inline NUINT catrl_hash_home(POINTER key, NUINT size, NUINT capacity) {
+    if (catrl_hash_direct_byte(size, capacity)) return (NUINT) *(const BYTE*) key;
+    NUINT hash = catrl_hash(key, size);
+    NUINT mask = (NUINT) (capacity - (NUINT) 1);
+    return (capacity & mask) == 0 ? (NUINT) (hash & mask) : (NUINT) (hash % capacity);
 }
 
 /* Valid bucket storage and index. */
@@ -1230,7 +1226,11 @@ static inline NUINT catrl_hash_distance(NUINT from, NUINT to, NUINT capacity) {
  * each occupied entry, and readable key bytes. Return the matching
  * bucket or first empty bucket, writing its already-read entry. */
 static inline NUINT catrl_hash_probe(POINTER buckets, NUINT bcapacity, POINTER data, NUINT size, POINTER key, NUINT* match) {
-    NUINT bucket = (NUINT) (catrl_hash(key, size) % bcapacity);
+    NUINT bucket = catrl_hash_home(key, size, bcapacity);
+    if (catrl_hash_direct_byte(size, bcapacity)) {
+        *match = catrl_hash_bucket(buckets, bucket);
+        return bucket;
+    }
     for (;;) {
         NUINT entry = catrl_hash_bucket(buckets, bucket);
         if (entry == 0 || catrl_key_equal((const BYTE*) data + (NUINT) ((entry - (NUINT) 1) * size), (const BYTE*) key, size)) {
@@ -1258,7 +1258,7 @@ static void catrl_hash_erase(POINTERW buckets, NUINT bcapacity, POINTER data, NU
     NUINT entry = catrl_hash_bucket(buckets, current);
     while (entry != 0) {
         const BYTE* key = (const BYTE*) data + (NUINT) ((entry - (NUINT) 1) * size);
-        NUINT home = (NUINT) (catrl_hash(key, size) % bcapacity);
+        NUINT home = catrl_hash_home(key, size, bcapacity);
         if (catrl_hash_distance(home, hole, bcapacity) < catrl_hash_distance(home, current, bcapacity)) {
             catrl_hash_write(buckets, hole, entry);
             hole = current;
@@ -1281,13 +1281,20 @@ static NUINT catrl_hash_remove(POINTERW buckets, NUINT bcapacity, POINTERW data,
     if (entry == 0) return count;
     NUINT index = (NUINT) (entry - (NUINT) 1);
     NUINT last = (NUINT) (count - (NUINT) 1);
-    catrl_hash_erase(buckets, bcapacity, data, size, bucket);
+    const BOOL direct = catrl_hash_direct_byte(size, bcapacity);
+    if (direct) {
+        catrl_hash_write(buckets, bucket, 0);
+    } else {
+        catrl_hash_erase(buckets, bcapacity, data, size, bucket);
+    }
     if (index != last) {
         BYTE* source = (BYTE*) data + (NUINT) (last * size);
         /* The old dense index plus one is already known, so locating its
          * bucket requires no key comparison after the deletion repair. */
-        NUINT moved = (NUINT) (catrl_hash(source, size) % bcapacity);
-        while (catrl_hash_bucket(buckets, moved) != count) moved = catrl_hash_next(moved, bcapacity);
+        NUINT moved = catrl_hash_home(source, size, bcapacity);
+        if (!direct) {
+            while (catrl_hash_bucket(buckets, moved) != count) moved = catrl_hash_next(moved, bcapacity);
+        }
         catrl_hash_write(buckets, moved, entry);
         catrl_store((BYTE*) data + (NUINT) (index * size), source, size);
     }
@@ -1311,11 +1318,19 @@ static inline BOOL catrl_hash_capacity_fits(NUINT capacity) {
 /* Valid new bucket extent and count distinct dense keys. A zero bucket
  * count requires zero live keys. No allocation or reporting here. */
 static void catrl_hash_rebuild(POINTERW buckets, NUINT bcapacity, POINTER data, NUINT size, NUINT count) {
-    if (bcapacity == 0) return;
+    /* Empty indices are already zero, including growth supplied by CATMMLIB. */
+    if (count == 0) return;
     catmm_fill(buckets, 0, (NUINT) (bcapacity * (NUINT) sizeof(NUINT)));
+    if (catrl_hash_direct_byte(size, bcapacity)) {
+        const BYTE* keys = (const BYTE*) data;
+        for (NUINT index = 0; index < count; ++index) {
+            catrl_hash_write(buckets, keys[index], (NUINT) (index + (NUINT) 1));
+        }
+        return;
+    }
     for (NUINT index = 0; index < count; ++index) {
         const BYTE* key = (const BYTE*) data + (NUINT) (index * size);
-        NUINT bucket = (NUINT) (catrl_hash(key, size) % bcapacity);
+        NUINT bucket = catrl_hash_home(key, size, bcapacity);
         while (catrl_hash_bucket(buckets, bucket) != 0) {
             bucket = catrl_hash_next(bucket, bcapacity);
         }

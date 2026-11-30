@@ -22,7 +22,9 @@ typedef char CATMMLIB_address_extent_fits[(sizeof(CATMMLIB_ADDRESS) >= sizeof(CA
 /* Private object representation copied to/from the allocation prefix. Never
  * interpret mapped bytes as a constructed or suitably aligned header object.
  * requested_size and backing_size exclude the prefix. backing_size identifies
- * the original backing extent or nominal pooled capacity after resizing.
+ * the original backing extent or nominal pooled capacity after resizing. Darwin
+ * direct mappings track the highest potentially dirty payload byte extent
+ * in the remaining pages; rounding that extent yields the live mapping.
  * For managed allocations and mapping
  * backends, pending is null unless both old-block release and replacement cleanup failed during
  * resize. Such a replacement remains owned and reachable from the old block.
@@ -69,11 +71,11 @@ CATMMLIB_PRIVATE CATALYST_RESULT catmm_platform_alloc(CATMMLIB_POINTERW* memory,
  * mutation occurs; representable page size was established on allocation.
  */
 CATMMLIB_PRIVATE CATALYST_BOOL catmm_platform_extent_matches(CATALYST_NUINT old_size, CATALYST_NUINT new_size);
-/* Shrink a live native mapping across a page boundary, preserving it on failure. */
 /* Attempt to extend a mapping without moving it. Failure leaves it unchanged;
  * the caller falls back to allocation/copy/release. */
 CATMMLIB_PRIVATE CATALYST_BOOL catmm_platform_try_grow(CATMMLIB_POINTERW memory, CATALYST_NUINT old_size, CATALYST_NUINT new_size);
-CATMMLIB_PRIVATE CATALYST_RESULT catmm_platform_shrink(CATMMLIB_POINTERW memory, CATALYST_NUINT old_size, CATALYST_NUINT new_size);
+/* Release trailing pages. On success retained_size is the remaining mapped extent. */
+CATMMLIB_PRIVATE CATALYST_RESULT catmm_platform_shrink(CATMMLIB_POINTERW memory, CATALYST_NUINT old_size, CATALYST_NUINT new_size, CATALYST_NUINT* retained_size);
 #endif
 #if TARGET_PLATFORM_WIN32
 CATMMLIB_PRIVATE CATALYST_RESULT catmm_platform_realloc(CATMMLIB_POINTERW* memory, CATALYST_NUINT size);

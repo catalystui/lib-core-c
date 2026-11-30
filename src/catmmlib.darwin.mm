@@ -36,7 +36,7 @@ CATALYST_BOOL catmm_platform_extent_matches(CATALYST_NUINT old_size, CATALYST_NU
 
 /* Allocation already established representable page rounding. Both extents
  * are nonzero, and the new one occupies fewer pages than the old one. */
-CATALYST_RESULT catmm_platform_shrink(CATMMLIB_POINTERW memory, CATALYST_NUINT old_size, CATALYST_NUINT new_size) {
+CATALYST_RESULT catmm_platform_shrink(CATMMLIB_POINTERW memory, CATALYST_NUINT old_size, CATALYST_NUINT new_size, CATALYST_NUINT* retained_size) {
     NUINT pageSize = (NUINT) vm_page_size;
     NUINT oldRounded = (NUINT) (old_size + (NUINT) ((pageSize - old_size % pageSize) % pageSize));
     NUINT newRounded = (NUINT) (new_size + (NUINT) ((pageSize - new_size % pageSize) % pageSize));
@@ -45,11 +45,12 @@ CATALYST_RESULT catmm_platform_shrink(CATMMLIB_POINTERW memory, CATALYST_NUINT o
     if (release != KERN_SUCCESS) {
         return RESULT(release == KERN_PROTECTION_FAILURE ? STATUS_CODE_ERROR_ACCESS_DENIED : STATUS_CODE_ERROR_INVALID_STATE, 0x02, 0x01, 0);
     }
+    *retained_size = newRounded;
     return RESULT(STATUS_CODE_SUCCESS, 0x02, 0x02, 0);
 }
 
 /* Fixed allocation without overwrite extends only into unoccupied pages.
- * New pages are already zero-filled; only the old page tail may be dirty. */
+ * The newly mapped pages are zero-filled. */
 CATALYST_BOOL catmm_platform_try_grow(CATMMLIB_POINTERW memory, CATALYST_NUINT old_size, CATALYST_NUINT new_size) {
     NUINT pageSize = (NUINT) vm_page_size;
     NUINT oldRounded = (NUINT) (old_size + (NUINT) ((pageSize - old_size % pageSize) % pageSize));
@@ -62,7 +63,6 @@ CATALYST_BOOL catmm_platform_try_grow(CATMMLIB_POINTERW memory, CATALYST_NUINT o
     if (vm_allocate(mach_task_self(), &address, (vm_size_t) (newRounded - oldRounded), VM_FLAGS_FIXED) != KERN_SUCCESS) {
         return FALSE;
     }
-    catmm_fill((BYTE*) memory + old_size, (BYTE) 0, (NUINT) (oldRounded - old_size));
     return TRUE;
 }
 

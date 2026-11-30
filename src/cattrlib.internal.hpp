@@ -35,7 +35,8 @@ CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_thread_free(CATMMLIB_POINTERW* s
 
 /* Monitor operations require initialized native state. Unlock, notify and
  * wait require ownership; wait returns locked even on failure.
- * Evaluate readiness before blocking and after each wake, including timeout.
+ * Shared code checks the initial predicate under lock. Enter backend wait
+ * only for a false predicate and nonzero timeout; recheck after each wake.
  * Predicates return locked; admission may temporarily unlock for notification.
  * Predicates must not wait on dispatcher progress.
  * One monotonic deadline follows the initial predicate; zero polls and
@@ -46,6 +47,7 @@ CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_thread_free(CATMMLIB_POINTERW* s
 struct CATTRLIB_DISPATCHER_STATE {
     CATRLLIB_POOL pool;
     CATRLLIB_QUEUE order;
+    CATALYST_NUINT waiters;
     CATALYST_BOOL closed;
     CATALYST_BOOL polling;
 };

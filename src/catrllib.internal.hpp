@@ -31,8 +31,12 @@ static inline NUINT catrl_find_vector(const BYTE* current, CATRL_BYTE_VECTOR pat
 static inline NUINT catrl_find_byte(const BYTE* current, NUINT count, BYTE first) {
     if (count == 0) return 0;
     if (current[0] == first) return 0;
-    if (count == (NUINT) 1) return count;
-    if (count == (NUINT) 2) return current[1] == first ? (NUINT) 1 : count;
+    if (count <= (NUINT) 4) {
+        if (count >= (NUINT) 2 && current[1] == first) return (NUINT) 1;
+        if (count >= (NUINT) 3 && current[2] == first) return (NUINT) 2;
+        if (count == (NUINT) 4 && current[3] == first) return (NUINT) 3;
+        return count;
+    }
     NUINT index = 0;
 #if CATALYST_SUPPORTS_64BIT && TARGET_SIZEOF_VOID_P >= 2 && (defined(__GNUC__) || defined(__clang__)) && \
     ((defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)) && \
@@ -304,6 +308,52 @@ static inline void catrl_store(POINTERW destination, POINTER source, NUINT size)
     } else {
         catmm_copy(destination, source, size);
     }
+}
+
+/* An absent element, readable external source and one reserved slot. */
+static inline void catrl_set_append_known(CATRLLIB_SET* set, POINTER element) {
+    catrl_store((BYTE*) set->data + (NUINT) (set->cardinality * set->size), element, set->size);
+    ++set->cardinality;
+}
+
+/* The caller has established that index is an occupied slot. */
+static inline POINTERW catrl_pool_slot(const CATRLLIB_POOL* pool, NUINT index) {
+    return (BYTE*) pool->data + (NUINT) (index * pool->size);
+}
+
+/* Append to a reserved Array slot using its established element size. */
+static inline void catrl_array_append(CATRLLIB_ARRAY* array, POINTER element, NUINT size) {
+    catrl_store((BYTE*) array->data + (NUINT) (array->length * size), element, size);
+    ++array->length;
+}
+
+/* Remove a live Array element using its established element size. */
+static inline void catrl_array_remove_at(CATRLLIB_ARRAY* array, NUINT index, NUINT size) {
+    --array->length;
+    if (index < array->length) {
+        BYTE* destination = (BYTE*) array->data + (NUINT) (index * size);
+        catmm_move(destination, destination + size, (NUINT) ((array->length - index) * size));
+    }
+}
+
+/* Append to a reserved Queue slot using its established element size. */
+static inline void catrl_queue_push_back(CATRLLIB_QUEUE* queue, POINTER element, NUINT size) {
+    NUINT remaining = (NUINT) (queue->capacity - queue->head);
+    NUINT tail = queue->length < remaining
+        ? (NUINT) (queue->head + queue->length)
+        : (NUINT) (queue->length - remaining);
+    catrl_store((BYTE*) queue->data + (NUINT) (tail * size), element, size);
+    ++queue->length;
+}
+
+/* Remove the first Queue element, if present, using its established element size. */
+static inline BOOL catrl_queue_pop_front(CATRLLIB_QUEUE* queue, POINTERW output, NUINT size) {
+    if (queue->length == 0) return FALSE;
+    catrl_store(output, (const BYTE*) queue->data + (NUINT) (queue->head * size), size);
+    --queue->length;
+    ++queue->head;
+    if (queue->length == 0 || queue->head == queue->capacity) queue->head = 0;
+    return TRUE;
 }
 
 /* Distinct key, readable external key/value and one reserved slot. */

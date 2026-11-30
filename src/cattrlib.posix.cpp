@@ -58,11 +58,17 @@ CATALYST_RESULT cattr_platform_process_free(POINTERW* state) {
  * THREAD EXECUTION
  * ------------------------------------------------------------------------------------------------- */
 
-struct CATTRLIB_POSIX_THREAD {
+struct CATTRLIB_POSIX_IDENTITY {
     CATTRLIB_THREAD_STATE common;
-    pthread_t identity;
-    pthread_mutex_t gate;
     BOOL gate_initialized;
+    pthread_t identity;
+};
+
+/* Current-thread captures need identity storage only. Created threads also
+ * own the startup gate, which survives a failed destroy for cleanup retry. */
+struct CATTRLIB_POSIX_THREAD {
+    CATTRLIB_POSIX_IDENTITY capture;
+    pthread_mutex_t gate;
 };
 
 /* The creator holds the gate until pthread_create publishes the identity.
@@ -80,53 +86,53 @@ CATALYST_RESULT cattr_platform_thread_create(POINTERW* state) {
     RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_POSIX_THREAD));
     if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0x0A, 0x01, allocation.detail);
     CATTRLIB_POSIX_THREAD* thread = (CATTRLIB_POSIX_THREAD*) *state;
-    thread->gate_initialized = FALSE;
+    thread->capture.gate_initialized = FALSE;
     return RESULT(STATUS_CODE_SUCCESS, 0x0A, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_thread_current(POINTERW* state) {
-    RESULT allocation = cattr_platform_thread_create(state);
+    RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_POSIX_IDENTITY));
     if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0x03, 0x01, allocation.detail);
-    CATTRLIB_POSIX_THREAD* thread = (CATTRLIB_POSIX_THREAD*) *state;
-    thread->identity = pthread_self();
+    CATTRLIB_POSIX_IDENTITY* capture = (CATTRLIB_POSIX_IDENTITY*) *state;
+    capture->gate_initialized = FALSE;
+    capture->identity = pthread_self();
     return RESULT(STATUS_CODE_SUCCESS, 0x03, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_thread_start(THREAD* owner) {
     CATTRLIB_POSIX_THREAD* thread = (CATTRLIB_POSIX_THREAD*) owner->state;
-    thread->gate_initialized = FALSE;
+    thread->capture.gate_initialized = FALSE;
     int error = pthread_mutex_init(&thread->gate, 0);
     if (error != 0) return RESULT(cattr_posix_status(error), 0x04, 0x02, 0);
-    thread->gate_initialized = TRUE;
+    thread->capture.gate_initialized = TRUE;
     error = pthread_mutex_lock(&thread->gate);
     if (error != 0) return RESULT(cattr_posix_status(error), 0x04, 0x05, 0);
-    error = pthread_create(&thread->identity, 0, cattr_posix_entry, owner);
+    error = pthread_create(&thread->capture.identity, 0, cattr_posix_entry, owner);
     pthread_mutex_unlock(&thread->gate);
     if (error != 0) return RESULT(cattr_posix_status(error), 0x04, 0x03, 0);
     return RESULT(STATUS_CODE_SUCCESS, 0x04, 0x04, 0);
 }
 
 CATALYST_RESULT cattr_platform_thread_wait(POINTERW state) {
-    int error = pthread_join(((CATTRLIB_POSIX_THREAD*) state)->identity, 0);
+    int error = pthread_join(((CATTRLIB_POSIX_IDENTITY*) state)->identity, 0);
     if (error != 0) return RESULT(cattr_posix_status(error), 0x05, 0x01, 0);
     return RESULT(STATUS_CODE_SUCCESS, 0x05, 0x02, 0);
 }
 
 CATALYST_BOOL cattr_platform_thread_equals(POINTER first, POINTER second) {
-    return pthread_equal(((const CATTRLIB_POSIX_THREAD*) first)->identity,
-        ((const CATTRLIB_POSIX_THREAD*) second)->identity) ? TRUE : FALSE;
+    return pthread_equal(((const CATTRLIB_POSIX_IDENTITY*) first)->identity, ((const CATTRLIB_POSIX_IDENTITY*) second)->identity) ? TRUE : FALSE;
 }
 
 CATALYST_BOOL cattr_platform_thread_is_current(POINTER state) {
-    return pthread_equal(((const CATTRLIB_POSIX_THREAD*) state)->identity, pthread_self()) ? TRUE : FALSE;
+    return pthread_equal(((const CATTRLIB_POSIX_IDENTITY*) state)->identity, pthread_self()) ? TRUE : FALSE;
 }
 
 CATALYST_RESULT cattr_platform_thread_free(POINTERW* state) {
-    CATTRLIB_POSIX_THREAD* thread = (CATTRLIB_POSIX_THREAD*) *state;
-    if (thread->gate_initialized) {
-        int error = pthread_mutex_destroy(&thread->gate);
+    CATTRLIB_POSIX_IDENTITY* capture = (CATTRLIB_POSIX_IDENTITY*) *state;
+    if (capture->gate_initialized) {
+        int error = pthread_mutex_destroy(&((CATTRLIB_POSIX_THREAD*) *state)->gate);
         if (error != 0) return RESULT(cattr_posix_status(error), 0x06, 0x01, 0);
-        thread->gate_initialized = FALSE;
+        capture->gate_initialized = FALSE;
     }
     RESULT release = cattr_posix_release(state);
     return RESULT(release.status, 0x06, 0x02, release.detail);
@@ -226,8 +232,6 @@ static BOOL cattr_posix_remaining(NUINT timeout, const timespec* start, const ti
 
 CATALYST_RESULT cattr_platform_monitor_wait(POINTERW state, NUINT timeout, CATALYST_BOOL (*ready)(POINTERW), POINTERW arguments) {
     CATTRLIB_POSIX_MONITOR* monitor = (CATTRLIB_POSIX_MONITOR*) state;
-    if (ready(arguments)) return RESULT(STATUS_CODE_SUCCESS, 0x08, 0x01, 0);
-    if (timeout == 0) return RESULT(STATUS_CODE_ERROR_TIMEOUT, 0x08, 0x02, 0);
     timespec start;
     if (timeout != CATALYST_NUINT_MAX && clock_gettime(CLOCK_MONOTONIC, &start) != 0)
         return RESULT(cattr_posix_status(errno), 0x08, 0x03, 0);

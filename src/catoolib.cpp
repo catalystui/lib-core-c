@@ -65,7 +65,7 @@ CATALYST_RESULT catoo_object_add(OBJECT* object, POINTER key, POINTER data, NUIN
     MEMBER member;
     RESULT allocated = catoo_member_init(&member, size);
     if (!status_code_is_success(allocated.status)) return RESULT(allocated.status, 0x06, 0x04, allocated.detail);
-    catmm_copy(member.data, data, size);
+    catrl_store(member.data, data, size);
     /* Absence and spare capacity were established above. Transfer payload
      * ownership into the map's copied record; no further allocation occurs. */
     catrl_map_append_known(&object->members, key, &member);
@@ -119,14 +119,19 @@ CATALYST_RESULT catoo_object_clear(OBJECT* object) {
 }
 
 CATALYST_RESULT catoo_object_free(OBJECT* object) {
-    /* No member cleanup is needed for an empty map. Always retain the map
-     * release path: an empty or partially released map may own storage. */
     if (object->members.cardinality != 0) {
         RESULT cleared = catoo_object_clear(object);
         if (!status_code_is_success(cleared.status)) return RESULT(cleared.status, 0x0D, 0x01, cleared.detail);
     }
-    RESULT released = catrl_map_free(&object->members);
-    return RESULT(released.status, 0x0D, 0x02, released.detail);
+    STATUS_CODE status = STATUS_CODE_SUCCESS_NOOP;
+    DETAIL_CODE detail = 0;
+    /* A partial release can leave either allocation owned. */
+    if (object->members.keys != 0 || object->members.values != 0) {
+        RESULT released = catrl_map_free(&object->members);
+        status = released.status;
+        detail = released.detail;
+    }
+    return RESULT(status, 0x0D, 0x02, detail);
 }
 
 CATALYST_BOOL catoo_field_init(FIELD* field, OBJECT* object, POINTER key) {
@@ -199,17 +204,16 @@ static RESULT catoo_clone_cleanup(OBJECT* destination, RESULT failure, CONTEXT_C
     return RESULT(failure.status, context, operation, failure.detail);
 }
 
-/* A distinct source key and spare destination capacity are established.
- * Commit the owned record only after allocation and copying succeed. */
-/* The caller reserves the complete destination range and copies its keys.
- * Publish each member only after allocation and payload copy succeed. */
+/* The source is a live nonempty member. Its destination slot is reserved
+ * and remains outside the live prefix until its payload has been copied. */
 static RESULT catoo_append_copy(OBJECT* destination, const MEMBER* source) {
-    MEMBER copy;
-    RESULT allocated = catoo_member_init(&copy, source->size);
-    if (!status_code_is_success(allocated.status)) return allocated;
-    catmm_copy(copy.data, source->data, source->size);
     MAP* map = &destination->members;
-    catrl_store((BYTE*) map->values + (NUINT) (map->cardinality * map->vsize), &copy, map->vsize);
+    MEMBER* copy = (MEMBER*) map->values + map->cardinality;
+    const NUINT size = source->size;
+    RESULT allocated = catmm_heap_alloc(&copy->data, size);
+    if (!status_code_is_success(allocated.status)) return allocated;
+    catrl_store(copy->data, source->data, size);
+    copy->size = size;
     ++map->cardinality;
     return allocated;
 }
@@ -218,8 +222,7 @@ static RESULT catoo_append_copy(OBJECT* destination, const MEMBER* source) {
  * representable extents. Keys beyond the live prefix are not published. */
 static void catoo_copy_keys(MAP* destination, const MAP* source) {
     if (source->cardinality != 0)
-        catmm_copy((BYTE*) destination->keys + (NUINT) (destination->cardinality * destination->ksize),
-            source->keys, (NUINT) (source->cardinality * source->ksize));
+        catmm_copy((BYTE*) destination->keys + (NUINT) (destination->cardinality * destination->ksize), source->keys, (NUINT) (source->cardinality * source->ksize));
 }
 
 static RESULT catoo_clone(OBJECT* destination, const OBJECT* source, CONTEXT_CODE context) {
@@ -341,21 +344,21 @@ CATALYST_RESULT catoo_interface_validate(const INTERFACE* interface_, const OBJE
     const NUINT width = requirements->ksize;
     const NUINT count = candidate->cardinality;
     const BYTE* candidate_keys = (const BYTE*) candidate->keys;
+    NUINT prefix = 0;
     for (NUINT i = 0; i < requirements->cardinality; ++i) {
-        /* Matching layouts resolve in order. A different layout falls back
-         * to the ordinary search without changing callback order. */
         NUINT index = count;
-        if (width == (NUINT) 1) {
-            /* Common byte layouts avoid multiplication and generic search
-             * dispatch, including reordered and missing requirements. */
-            if (i < count && candidate_keys[i] == *key) index = i;
-            else index = catrl_find_byte(candidate_keys, count, *key);
-        } else {
-            if (i < count) {
-                const BYTE* at = candidate_keys + (NUINT) (i * width);
-                if (at[0] == key[0] && catmm_compare(at + 1, key + 1, (NUINT) (width - (NUINT) 1)) == 0) index = i;
+        if (i < count && catrl_key_equal(candidate_keys + (NUINT) (i * width), key, width)) {
+            index = i;
+            if (i == prefix) ++prefix;
+        } else if (prefix < count) {
+            /* Map keys are unique. Earlier ordered matches cannot satisfy
+             * this requirement, and the mismatched position is already known. */
+            NUINT start = prefix;
+            if (i == prefix) ++start;
+            if (start < count) {
+                const BYTE* keys = candidate_keys + (NUINT) (start * width);
+                index = (NUINT) (start + catrl_find(keys, (NUINT) (count - start), width, key));
             }
-            if (index == count) index = catrl_find(candidate_keys, count, width, key);
         }
         if (index == count) {
             *valid = FALSE;

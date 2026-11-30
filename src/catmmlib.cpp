@@ -16,7 +16,7 @@ using namespace catalyst;
  */
     #if TARGET_SIZEOF_ADDRESS >= 4
 static const NUINT catmm_slab_max = (NUINT) 524288;
-static const NUINT catmm_payload_max = (NUINT) 65536;
+static const NUINT catmm_payload_max = (NUINT) 131072;
     #else
 static const NUINT catmm_slab_max = (NUINT) 32768;
 static const NUINT catmm_payload_max = (NUINT) 16384;
@@ -29,6 +29,7 @@ static const BYTE catmm_class_count = (BYTE) 16;
 struct CATMMLIB_HEAP_SLOT_HEADER {
     BYTE* owner;
     BYTE* next;
+    struct CATMMLIB_HEAP_CLASS* pool;
 };
 
 union CATMMLIB_HEAP_SLOT {
@@ -79,10 +80,10 @@ static BYTE catmm_heap_class(NUINT payload, NUINT* capacity) {
         *capacity = (NUINT) 8;
         return 0;
     }
-    /* The class is the bit length of (payload - 1) / 8. Managed
-     * heaps use at least two-byte addresses and at most 65536-byte
-     * payload classes, so these shifts and the resulting class fit. */
+    /* The class is the bit length of (payload - 1) / 8. The payload
+     * cutoff guarantees a representable shift and capacity. */
     NUINT remaining = (NUINT) ((payload - (NUINT) 1) >> 3);
+    static const BYTE nibble_bits[16] = { 0, 1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4 };
     BYTE index = 0;
     if (remaining >= (NUINT) 256) {
         remaining = (NUINT) (remaining >> 8);
@@ -92,15 +93,7 @@ static BYTE catmm_heap_class(NUINT payload, NUINT* capacity) {
         remaining = (NUINT) (remaining >> 4);
         index = (BYTE) (index + (BYTE) 4);
     }
-    if (remaining >= (NUINT) 4) {
-        remaining = (NUINT) (remaining >> 2);
-        index = (BYTE) (index + (BYTE) 2);
-    }
-    if (remaining >= (NUINT) 2) {
-        remaining = (NUINT) (remaining >> 1);
-        ++index;
-    }
-    ++index;
+    index = (BYTE) (index + nibble_bits[remaining]);
     *capacity = (NUINT) ((NUINT) 8 << index);
     return index;
 }
@@ -203,6 +196,8 @@ static RESULT catmm_heap_extent_alloc(CATMMLIB_POINTERW* memory, NUINT size, NUI
              * slab rather than repeatedly map/unmap many small slabs.
              * Keep both the existing extent bound and the narrow-target policy. */
             if (capacity <= (NUINT) 32) limit = (NUINT) 1024;
+            /* Cache one large allocation without reserving multiple large slots. */
+            if (capacity == catmm_payload_max) limit = (NUINT) 1;
     #endif
             if (slots > limit) slots = limit;
             NUINT extent = (NUINT) (catmm_slab_prefix + stride * slots);
@@ -232,6 +227,7 @@ static RESULT catmm_heap_extent_alloc(CATMMLIB_POINTERW* memory, NUINT size, NUI
                 slot = slab.next_unused;
                 slotHeader.owner = address;
                 slotHeader.next = 0;
+                slotHeader.pool = pool;
                 catmm_copy(slot, &slotHeader, (NUINT) sizeof(slotHeader));
                 NUINT slotCapacity = (NUINT) (((capacity + prefix + prefix - (NUINT) 1) / prefix) * prefix);
                 slab.next_unused += (NUINT) (sizeof(CATMMLIB_HEAP_SLOT) + slotCapacity);
@@ -272,14 +268,14 @@ static RESULT catmm_heap_extent_free(CATMMLIB_POINTERW memory, CATALYST_NUINT si
     RESULT release(STATUS_CODE_SUCCESS, 0x06, 0x02, 0);
 #if CATMMLIB_MANAGED_HEAP
     const NUINT prefix = (NUINT) sizeof(CATMMLIB_NATIVE_PREFIX);
-    NUINT capacity;
-    BYTE index = catmm_heap_class((NUINT) (size - prefix), &capacity);
-    if (index != catmm_class_count) {
+    if ((NUINT) (size - prefix) <= catmm_payload_max) {
         BYTE* slot = (BYTE*) memory - sizeof(CATMMLIB_HEAP_SLOT);
-        CATMMLIB_HEAP_CLASS* pool = &catmm_classes[index];
-        catmm_platform_lock(&pool->lock);
         CATMMLIB_HEAP_SLOT_HEADER slotHeader;
         catmm_copy(&slotHeader, slot, (NUINT) sizeof(slotHeader));
+        /* The caller exclusively owns this slot. Its class and slab were
+         * fixed when carved; lock the class before reading the shared slab. */
+        CATMMLIB_HEAP_CLASS* pool = slotHeader.pool;
+        catmm_platform_lock(&pool->lock);
         BYTE* address = slotHeader.owner;
         CATMMLIB_HEAP_SLAB slab;
         catmm_copy(&slab, address, (NUINT) sizeof(slab));
@@ -440,27 +436,33 @@ static RESULT catmm_resize(CATMMLIB_POINTERW* memory, NUINT new_size, BOOL manag
                 /* Shrink retains the native storage; clear bytes re-exposed by a
                  * later growth, since they may contain the caller's old data.
                  */
-                if (new_size > header.requested_size) {
-                    catmm_fill((BYTE*) *memory + header.requested_size, (BYTE) 0, (NUINT) (new_size - header.requested_size));
+                NUINT dirtyEnd = new_size < header.backing_size ? new_size : header.backing_size;
+                if (dirtyEnd > header.requested_size) {
+                    catmm_fill((BYTE*) *memory + header.requested_size, (BYTE) 0, (NUINT) (dirtyEnd - header.requested_size));
                 }
-                if (managed) {
-                    /* Capacity and pending ownership are unchanged. */
+                if (new_size <= header.backing_size) {
                     catmm_copy(base, &new_size, (NUINT) sizeof(new_size));
                 } else {
+                    /* Previously unexposed bytes in the last native page are zero. */
                     header.requested_size = new_size;
                     header.backing_size = new_size;
                     catmm_copy(base, &header, (NUINT) sizeof(header));
                 }
 #if TARGET_PLATFORM_DARWIN
             } else if (!managed && new_size < header.requested_size) {
-                RESULT shrink = catmm_platform_shrink(base, oldExtent, newExtent);
+                NUINT retainedExtent;
+                RESULT shrink = catmm_platform_shrink(base, oldExtent, newExtent, &retainedExtent);
                 if (!status_code_is_success(shrink.status)) {
                     return RESULT(shrink.status, context, 0x06, shrink.detail);
                 }
                 header.requested_size = new_size;
-                header.backing_size = new_size;
+                header.backing_size = (NUINT) (retainedExtent - prefix);
                 catmm_copy(base, &header, (NUINT) sizeof(header));
             } else if (!managed && catmm_platform_try_grow(base, oldExtent, newExtent)) {
+                /* Only bytes exposed before an earlier shrink can be dirty. */
+                if (header.backing_size > header.requested_size) {
+                    catmm_fill((BYTE*) *memory + header.requested_size, (BYTE) 0, (NUINT) (header.backing_size - header.requested_size));
+                }
                 header.requested_size = new_size;
                 header.backing_size = new_size;
                 catmm_copy(base, &header, (NUINT) sizeof(header));
@@ -528,52 +530,53 @@ CATALYST_RESULT catmm_heap_free(CATMMLIB_POINTERW memory) {
  * MEMORY OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/* The configured target must have flat byte addresses. Block sizes derive
- * from the address width, not the processor name. The byte loops remain the
- * complete implementation when compiler block copies are unavailable. */
+/* Fixed-size block copies permit byte alignment and preserve the byte-only
+ * implementation on compilers without these transfers. */
 #if defined(__GNUC__) || defined(__clang__)
 #define CATMMLIB_BLOCK_COPY 1
 #define CATMMLIB_BLOCK_SIZE (TARGET_SIZEOF_ADDRESS * 4)
-#define CATMMLIB_BLOCK_ALIGNMENT (TARGET_SIZEOF_ADDRESS * 2)
-#define CATMMLIB_LARGE_BLOCK_SIZE (CATMMLIB_BLOCK_SIZE * 2)
-#define CATMMLIB_BLOCK_THRESHOLD (CATMMLIB_BLOCK_SIZE * 8)
 #else
 #define CATMMLIB_BLOCK_COPY 0
 #endif
 
 #if CATMMLIB_BLOCK_COPY
-/* Read all units before writing. Fixed-size units let compilers retain the
- * transfer in registers instead of spilling a single large temporary. */
-static inline void catmm_copy_block(BYTE* output, const BYTE* input, BOOL large) {
-    BYTE first[CATMMLIB_BLOCK_ALIGNMENT], second[CATMMLIB_BLOCK_ALIGNMENT];
-    __builtin_memcpy(first, input, sizeof(first));
-    __builtin_memcpy(second, input + (NUINT) CATMMLIB_BLOCK_ALIGNMENT, sizeof(second));
-    if (large) {
-        BYTE third[CATMMLIB_BLOCK_ALIGNMENT], fourth[CATMMLIB_BLOCK_ALIGNMENT];
-        __builtin_memcpy(third, input + (NUINT) CATMMLIB_BLOCK_SIZE, sizeof(third));
-        __builtin_memcpy(fourth, input + (NUINT) CATMMLIB_BLOCK_SIZE + (NUINT) CATMMLIB_BLOCK_ALIGNMENT, sizeof(fourth));
-        __builtin_memcpy(output + (NUINT) CATMMLIB_BLOCK_SIZE, third, sizeof(third));
-        __builtin_memcpy(output + (NUINT) CATMMLIB_BLOCK_SIZE + (NUINT) CATMMLIB_BLOCK_ALIGNMENT, fourth, sizeof(fourth));
-    }
-    __builtin_memcpy(output, first, sizeof(first));
-    __builtin_memcpy(output + (NUINT) CATMMLIB_BLOCK_ALIGNMENT, second, sizeof(second));
-}
+/* Fixed-width values let the compiler hold each captured block in registers.
+ * Only their first Width bytes are transferred, independent of object layout. */
+template<NUINT Width>
+struct CATMMLIB_COPY_BLOCK {
+    CATMMLIB_COPY_BLOCK<Width / 2> first, second;
+};
+
+template<>
+struct CATMMLIB_COPY_BLOCK<1> {
+    BYTE value;
+};
+
 /* Read both ends before writing either end. A valid extent between Width
  * and twice Width bytes is covered even when the source and destination
  * overlap in either direction. The duplicated middle bytes agree. */
 template<NUINT Width>
 static inline void catmm_copy_ends(BYTE* output, const BYTE* input, NUINT size) {
-    BYTE first[Width], last[Width];
+    CATMMLIB_COPY_BLOCK<Width> first, last;
     NUINT offset = (NUINT) (size - Width);
-    __builtin_memcpy(first, input, Width);
-    __builtin_memcpy(last, input + offset, Width);
-    __builtin_memcpy(output, first, Width);
-    __builtin_memcpy(output + offset, last, Width);
+    __builtin_memcpy(&first, input, Width);
+    __builtin_memcpy(&last, input + offset, Width);
+    __builtin_memcpy(output, &first, Width);
+    __builtin_memcpy(output + offset, &last, Width);
 }
 
-/* Valid extents of at most 32 bytes. Constant-width compiler copies avoid
- * byte loops and preserve arbitrary overlap without an address comparison. */
+/* Bounded extents are captured before the first write, in either direction. */
 static inline void catmm_copy_short(BYTE* output, const BYTE* input, NUINT size) {
+    #if TARGET_SIZEOF_ADDRESS >= 4
+    if (size > (NUINT) 64) {
+        catmm_copy_ends<(NUINT) 64>(output, input, size);
+        return;
+    }
+    if (size > (NUINT) 32) {
+        catmm_copy_ends<(NUINT) 32>(output, input, size);
+        return;
+    }
+    #endif
     if (size >= (NUINT) 16) {
         catmm_copy_ends<(NUINT) 16>(output, input, size);
     } else if (size >= (NUINT) 8) {
@@ -586,140 +589,116 @@ static inline void catmm_copy_short(BYTE* output, const BYTE* input, NUINT size)
         *output = *input;
     }
 }
-#endif
 
-/* Copy forward when no unread source byte can be overwritten. */
-static inline void catmm_copy_forward(BYTE* output, const BYTE* input, NUINT size) {
-#if CATMMLIB_BLOCK_COPY
     #if TARGET_SIZEOF_ADDRESS >= 4
-    if (size <= (NUINT) 128) {
-        if (size > (NUINT) 64) catmm_copy_ends<(NUINT) 64>(output, input, size);
-        else if (size > (NUINT) 32) catmm_copy_ends<(NUINT) 32>(output, input, size);
-        else catmm_copy_short(output, input, size);
-        return;
-    }
+static const NUINT catmm_short_limit = (NUINT) 128;
+    #else
+static const NUINT catmm_short_limit = (NUINT) 32;
     #endif
-    /* Fixed-size compiler copies permit unaligned input/output. Avoid byte
-     * alignment prologues for the short and medium shifts used by collections. */
-    if (size >= (NUINT) CATMMLIB_BLOCK_THRESHOLD) {
-        while (size >= (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2)) {
-            #if TARGET_SIZEOF_ADDRESS >= 4
-            catmm_copy_ends<(NUINT) CATMMLIB_LARGE_BLOCK_SIZE>(output, input, (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2));
-            #else
-            catmm_copy_block(output, input, TRUE);
-            catmm_copy_block(output + (NUINT) CATMMLIB_LARGE_BLOCK_SIZE, input + (NUINT) CATMMLIB_LARGE_BLOCK_SIZE, TRUE);
-            #endif
-            output += (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2);
-            input += (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2);
-            size = (NUINT) (size - (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2));
+
+/* Copy the edge in the direction of travel, then use aligned destination
+ * blocks. Consume exactly the edge bytes so a close overlap remains safe. */
+template<BOOL Backward>
+static void catmm_copy_bulk(BYTE* output, const BYTE* input, NUINT size) {
+    const NUINT alignment = (NUINT) CATMMLIB_BLOCK_SIZE;
+    const NUINT stride = (NUINT) (CATMMLIB_BLOCK_SIZE * 4);
+    if (Backward) {
+        output += size;
+        input += size;
+    }
+    if (size >= (NUINT) (stride * (NUINT) 2)) {
+        NUINT offset = (NUINT) ((CATMMLIB_ADDRESS) output % alignment);
+        NUINT edge = Backward || offset == 0 ? offset : (NUINT) (alignment - offset);
+        if (edge != 0) {
+            if (Backward) {
+                output -= edge;
+                input -= edge;
+            }
+            catmm_copy_short(output, input, edge);
+            if (!Backward) {
+                output += edge;
+                input += edge;
+            }
+            size = (NUINT) (size - edge);
         }
     }
-    while (size >= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE) {
-        catmm_copy_block(output, input, TRUE);
-        output += (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-        input += (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-        size = (NUINT) (size - (NUINT) CATMMLIB_LARGE_BLOCK_SIZE);
+    while (size > catmm_short_limit) {
+        if (Backward) {
+            output -= stride;
+            input -= stride;
+        }
+        catmm_copy_ends<(NUINT) (CATMMLIB_BLOCK_SIZE * 2)>(output, input, stride);
+        if (!Backward) {
+            output += stride;
+            input += stride;
+        }
+        size = (NUINT) (size - stride);
     }
-    while (size >= (NUINT) CATMMLIB_BLOCK_SIZE) {
-        catmm_copy_block(output, input, FALSE);
-        output += (NUINT) CATMMLIB_BLOCK_SIZE;
-        input += (NUINT) CATMMLIB_BLOCK_SIZE;
-        size = (NUINT) (size - (NUINT) CATMMLIB_BLOCK_SIZE);
-    }
-    while (size > (NUINT) 32) {
-        *output++ = *input++;
-        --size;
+    if (Backward) {
+        output -= size;
+        input -= size;
     }
     catmm_copy_short(output, input, size);
-#else
-    while (size != 0) {
-        *output++ = *input++;
-        --size;
-    }
-#endif
 }
+#endif
 
 void catmm_copy(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST_NUINT size) {
-    if (destination == source) return;
-    catmm_copy_forward((BYTE*) destination, (const BYTE*) source, size);
-}
-
-void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST_NUINT size) {
-    if (size == 0 || destination == source) return;
     BYTE* output = (BYTE*) destination;
     const BYTE* input = (const BYTE*) source;
+    if (size == 0 || destination == source) return;
+    if (size == (NUINT) 1) {
+        *output = *input;
+        return;
+    }
 #if CATMMLIB_BLOCK_COPY
-    if (size <= (NUINT) 32) {
+    if (size <= catmm_short_limit) {
         catmm_copy_short(output, input, size);
         return;
     }
-    #if TARGET_SIZEOF_ADDRESS >= 4
-    /* Read both ends before writing either; cover the full medium extent
-     * even for overlapping ranges of non-power-of-two sizes. */
-    if (size <= (NUINT) 64) {
-        catmm_copy_ends<(NUINT) 32>(output, input, size);
-        return;
-    }
-    if (size <= (NUINT) 128) {
-        catmm_copy_ends<(NUINT) 64>(output, input, size);
-        return;
-    }
-    #endif
-#endif
-    /* Supported targets use flat byte addresses. Subtract only in ascending
-     * order; computing the end address could overflow the representation. */
-    const CATMMLIB_ADDRESS outputAddress = (CATMMLIB_ADDRESS) destination;
-    const CATMMLIB_ADDRESS inputAddress = (CATMMLIB_ADDRESS) source;
-    BOOL backward = outputAddress > inputAddress && (CATMMLIB_ADDRESS) (outputAddress - inputAddress) < (CATMMLIB_ADDRESS) size;
-    if (!backward) {
-        catmm_copy_forward(output, input, size);
-        return;
-    }
-    output += size;
-    input += size;
-#if CATMMLIB_BLOCK_COPY
-    /* Process the higher block first so overlapping right shifts cannot
-     * overwrite the next block's unread source bytes. */
-    if (size >= (NUINT) CATMMLIB_BLOCK_THRESHOLD) {
-        while (size >= (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2)) {
-            #if TARGET_SIZEOF_ADDRESS >= 4
-            output -= (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2);
-            input -= (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2);
-            catmm_copy_ends<(NUINT) CATMMLIB_LARGE_BLOCK_SIZE>(output, input, (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2));
-            #else
-            output -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-            input -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-            catmm_copy_block(output, input, TRUE);
-            output -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-            input -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-            catmm_copy_block(output, input, TRUE);
-            #endif
-            size = (NUINT) (size - (NUINT) (CATMMLIB_LARGE_BLOCK_SIZE * 2));
-        }
-    }
-    while (size >= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE) {
-        output -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-        input -= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-        catmm_copy_block(output, input, TRUE);
-        size = (NUINT) (size - (NUINT) CATMMLIB_LARGE_BLOCK_SIZE);
-    }
-    while (size >= (NUINT) CATMMLIB_BLOCK_SIZE) {
-        output -= (NUINT) CATMMLIB_BLOCK_SIZE;
-        input -= (NUINT) CATMMLIB_BLOCK_SIZE;
-        catmm_copy_block(output, input, FALSE);
-        size = (NUINT) (size - (NUINT) CATMMLIB_BLOCK_SIZE);
-    }
-    while (size > (NUINT) 32) {
-        *--output = *--input;
-        --size;
-    }
-    catmm_copy_short(output - size, input - size, size);
+    catmm_copy_bulk<FALSE>(output, input, size);
 #else
     while (size != 0) {
-        *--output = *--input;
+        *output++ = *input++;
         --size;
     }
 #endif
+}
+
+void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST_NUINT size) {
+    BYTE* output = (BYTE*) destination;
+    const BYTE* input = (const BYTE*) source;
+    if (size == 0 || destination == source) return;
+    if (size == (NUINT) 1) {
+        *output = *input;
+        return;
+    }
+#if CATMMLIB_BLOCK_COPY
+    if (size <= catmm_short_limit) {
+        catmm_copy_short(output, input, size);
+        return;
+    }
+#endif
+    /* Subtract in ascending address order to avoid end address overflow. */
+    const CATMMLIB_ADDRESS outputAddress = (CATMMLIB_ADDRESS) destination;
+    const CATMMLIB_ADDRESS inputAddress = (CATMMLIB_ADDRESS) source;
+    if (outputAddress > inputAddress && (CATMMLIB_ADDRESS) (outputAddress - inputAddress) < (CATMMLIB_ADDRESS) size) {
+#if CATMMLIB_BLOCK_COPY
+        catmm_copy_bulk<TRUE>(output, input, size);
+#else
+        output += size;
+        input += size;
+        while (size != 0) {
+            *--output = *--input;
+            --size;
+        }
+#endif
+    } else {
+#if CATMMLIB_BLOCK_COPY
+        catmm_copy_bulk<FALSE>(output, input, size);
+#else
+        catmm_copy(destination, source, size);
+#endif
+    }
 }
 
 CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size) {
@@ -869,27 +848,8 @@ CATALYST_BOOL catmm_equals(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, C
 
 void catmm_fill(CATMMLIB_POINTERW memory, CATMMLIB_WORD value, CATALYST_NUINT size) {
     BYTE* output = (BYTE*) memory;
-#if CATMMLIB_BLOCK_COPY
-    if (size >= (NUINT) CATMMLIB_BLOCK_SIZE) {
-        BYTE chunk[CATMMLIB_BLOCK_SIZE];
-        for (BYTE i = 0; i < (BYTE) CATMMLIB_BLOCK_SIZE; ++i) chunk[i] = value;
-        while (size >= (NUINT) CATMMLIB_LARGE_BLOCK_SIZE) {
-            __builtin_memcpy(output, chunk, sizeof(chunk));
-            __builtin_memcpy(output + (NUINT) CATMMLIB_BLOCK_SIZE, chunk, sizeof(chunk));
-            output += (NUINT) CATMMLIB_LARGE_BLOCK_SIZE;
-            size = (NUINT) (size - (NUINT) CATMMLIB_LARGE_BLOCK_SIZE);
-        }
-        if (size >= (NUINT) CATMMLIB_BLOCK_SIZE) {
-            __builtin_memcpy(output, chunk, sizeof(chunk));
-            output += (NUINT) CATMMLIB_BLOCK_SIZE;
-            size = (NUINT) (size - (NUINT) CATMMLIB_BLOCK_SIZE);
-        }
-        /* The final block can overlap bytes already filled with the same
-         * value; no access falls outside the original output extent. */
-        if (size != 0) __builtin_memcpy(output + size - (NUINT) CATMMLIB_BLOCK_SIZE, chunk, sizeof(chunk));
-        return;
-    }
-#endif
+    /* Express one contiguous fill so the compiler can lower the entire
+     * extent at once, including the trailing bytes. */
     while (size != 0) {
         *output++ = value;
         --size;
