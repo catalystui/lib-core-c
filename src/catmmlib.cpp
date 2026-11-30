@@ -708,7 +708,10 @@ void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST
 CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size) {
     const BYTE* first = (const BYTE*) memory1;
     const BYTE* second = (const BYTE*) memory2;
-    if (memory1 == memory2) return (SBYTE) 0;
+    if (memory1 == memory2 || size == 0) return (SBYTE) 0;
+    if (size == 1) {
+        return *first == *second ? (SBYTE) 0 : *first < *second ? (SBYTE) -1 : (SBYTE) 1;
+    }
 #if CATMMLIB_BLOCK_COPY
     #if CATALYST_SUPPORTS_64BIT
     typedef ULONG CATMMLIB_COMPARE_WORD;
@@ -725,7 +728,40 @@ CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2,
         __builtin_memcpy(firstChunk, first, sizeof(firstChunk));
         __builtin_memcpy(secondChunk, second, sizeof(secondChunk));
         if (((firstChunk[0] ^ secondChunk[0]) | (firstChunk[1] ^ secondChunk[1]) |
-            (firstChunk[2] ^ secondChunk[2]) | (firstChunk[3] ^ secondChunk[3])) != 0) break;
+            (firstChunk[2] ^ secondChunk[2]) | (firstChunk[3] ^ secondChunk[3])) != 0) {
+        #if CATALYST_SUPPORTS_64BIT && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && defined(__ORDER_BIG_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ || __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+            /* Select the first unequal pair from the already loaded words. */
+            CATMMLIB_COMPARE_WORD left, right;
+            if (firstChunk[0] != secondChunk[0]) {
+                left = firstChunk[0];
+                right = secondChunk[0];
+            } else if (firstChunk[1] != secondChunk[1]) {
+                left = firstChunk[1];
+                right = secondChunk[1];
+            } else if (firstChunk[2] != secondChunk[2]) {
+                left = firstChunk[2];
+                right = secondChunk[2];
+            } else {
+                left = firstChunk[3];
+                right = secondChunk[3];
+            }
+            #if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+            left = __builtin_bswap64(left);
+            right = __builtin_bswap64(right);
+            #endif
+            return left < right ? (SBYTE) -1 : (SBYTE) 1;
+        #else
+            /* Resolve only the first differing word in byte order. */
+            BYTE word = firstChunk[0] != secondChunk[0] ? (BYTE) 0 :
+                        firstChunk[1] != secondChunk[1] ? (BYTE) 1 :
+                        firstChunk[2] != secondChunk[2] ? (BYTE) 2 : (BYTE) 3;
+            const BYTE* left = (const BYTE*) &firstChunk[word];
+            const BYTE* right = (const BYTE*) &secondChunk[word];
+            for (BYTE i = 0; i < width; ++i) {
+                if (left[i] != right[i]) return left[i] < right[i] ? (SBYTE) -1 : (SBYTE) 1;
+            }
+        #endif
+        }
         first += block;
         second += block;
         size = (NUINT) (size - (NUINT) block);
@@ -734,7 +770,6 @@ CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2,
         CATMMLIB_COMPARE_WORD firstChunk, secondChunk;
         __builtin_memcpy(&firstChunk, first, sizeof(firstChunk));
         __builtin_memcpy(&secondChunk, second, sizeof(secondChunk));
-        // Equality is independent of byte order; resolve mismatches in byte order.
         if (firstChunk != secondChunk) {
         #if CATALYST_SUPPORTS_64BIT && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && defined(__ORDER_BIG_ENDIAN__)
             #if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__

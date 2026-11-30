@@ -30,6 +30,7 @@ configure_target(
     TARGETS cattelib_shared cattelib_static
     SOURCES
         src/cattelib.cpp
+        src/cattelib.internal.hpp
 )
 
 # catmmlib
