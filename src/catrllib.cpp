@@ -2,7 +2,7 @@
 
 using namespace catalyst;
 
-/* Contexts follow public declaration order (including non-reporting methods).
+/* Contexts originally follow public declaration order; later extensions retain existing context assignments.
  * Set expand/shrink/free: 06/07/08; Map expand/shrink/free: 10/11/12;
  * Array expand/shrink/free: 1B/1C/1D; File get/free: 1F/20; Stream init/next/free: 21/22/23.
  *
@@ -921,6 +921,209 @@ CATALYST_RESULT catrl_pool_free(CATRLLIB_POOL* pool) {
         pool->occupied = 0;
     }
     return RESULT(STATUS_CODE_SUCCESS, 0x3C, 0x04, 0);
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: REGISTRY OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/* Registry contexts: register 50, deregister 51, clear 55, expand 56, shrink 57, free 58. */
+static const NUINT catrl_registry_page_size = (NUINT) 16;
+
+/* Private storage contains native pointer and NUINT representations; transfer through actual scalar objects. */
+static inline NUINT catrl_registry_word(POINTER storage, NUINT index) {
+    NUINT value;
+    catrl_store(&value, (const BYTE*) storage + (NUINT) (index * (NUINT) sizeof(NUINT)), (NUINT) sizeof(NUINT));
+    return value;
+}
+
+static inline void catrl_registry_write_word(POINTERW storage, NUINT index, NUINT value) {
+    catrl_store((BYTE*) storage + (NUINT) (index * (NUINT) sizeof(NUINT)), &value, (NUINT) sizeof(NUINT));
+}
+
+static inline POINTERW catrl_registry_page(POINTER pages, NUINT index) {
+    POINTERW page;
+    catrl_store(&page, (const BYTE*) pages + (NUINT) (index * (NUINT) sizeof(POINTERW)), (NUINT) sizeof(POINTERW));
+    return page;
+}
+
+static inline void catrl_registry_write_page(POINTERW pages, NUINT index, POINTERW page) {
+    catrl_store((BYTE*) pages + (NUINT) (index * (NUINT) sizeof(POINTERW)), &page, (NUINT) sizeof(POINTERW));
+}
+
+/* The first page word counts live identities; each remaining word is a dense index plus one, or zero. */
+static inline NUINT catrl_registry_offset(NUINT identity) {
+    return (NUINT) (identity % catrl_registry_page_size + (NUINT) 1);
+}
+
+static inline NUINT catrl_registry_find(const CATRLLIB_REGISTRY* registry, NUINT identity) {
+    NUINT pageIndex = (NUINT) (identity / catrl_registry_page_size);
+    if (pageIndex >= registry->pslots) return 0;
+    POINTER page = catrl_registry_page(registry->pages, pageIndex);
+    if (page == 0) return 0;
+    return catrl_registry_word(page, catrl_registry_offset(identity));
+}
+
+void catrl_registry_init(CATRLLIB_REGISTRY* registry, CATALYST_NUINT size) {
+    registry->data = 0;
+    registry->keys = 0;
+    registry->pages = 0;
+    registry->size = size;
+    registry->cardinality = 0;
+    registry->slots = 0;
+    registry->pslots = 0;
+    registry->next = 0;
+}
+
+CATALYST_RESULT catrl_registry_register(CATRLLIB_REGISTRY* registry, CATMMLIB_POINTER element, CATALYST_NUINT* identity) {
+    if (registry->next == CATALYST_NUINT_MAX) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x01, 0);
+    if (registry->cardinality == registry->slots) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x02, 0);
+
+    NUINT pageIndex = (NUINT) (registry->next / catrl_registry_page_size);
+    if (pageIndex >= registry->pslots) {
+        NUINT required = (NUINT) (pageIndex + (NUINT) 1);
+        NUINT limit = (NUINT) (CATALYST_NUINT_MAX / (NUINT) sizeof(POINTERW));
+        if (required > limit) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x50, 0x03, 0);
+        NUINT target = registry->pslots > (NUINT) (limit / (NUINT) 2) ? limit : (NUINT) (registry->pslots * (NUINT) 2);
+        if (target < required) target = required;
+        RESULT resize = catrl_grow_storage(&registry->pages, (NUINT) (target * (NUINT) sizeof(POINTERW)));
+        if (!status_code_is_success(resize.status)) return RESULT(resize.status, 0x50, 0x04, resize.detail);
+        for (NUINT i = registry->pslots; i < target; ++i) catrl_registry_write_page(registry->pages, i, 0);
+        registry->pslots = target;
+    }
+
+    POINTERW page = catrl_registry_page(registry->pages, pageIndex);
+    if (page == 0) {
+        RESULT allocation = catmm_heap_alloc(&page, (NUINT) ((catrl_registry_page_size + (NUINT) 1) * (NUINT) sizeof(NUINT)));
+        if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0x50, 0x05, allocation.detail);
+        catrl_registry_write_page(registry->pages, pageIndex, page);
+    }
+
+    catrl_store((BYTE*) registry->data + (NUINT) (registry->cardinality * registry->size), element, registry->size);
+    catrl_registry_write_word(registry->keys, registry->cardinality, registry->next);
+    ++registry->cardinality;
+    catrl_registry_write_word(page, catrl_registry_offset(registry->next), registry->cardinality);
+    catrl_registry_write_word(page, 0, (NUINT) (catrl_registry_word(page, 0) + (NUINT) 1));
+    *identity = registry->next;
+    ++registry->next;
+    return RESULT(STATUS_CODE_SUCCESS, 0x50, 0x06, 0);
+}
+
+CATALYST_RESULT catrl_registry_deregister(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity) {
+    NUINT pageIndex = (NUINT) (identity / catrl_registry_page_size);
+    if (pageIndex >= registry->pslots) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x51, 0x01, 0);
+    POINTERW page = catrl_registry_page(registry->pages, pageIndex);
+    if (page == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x51, 0x02, 0);
+    NUINT offset = catrl_registry_offset(identity);
+    NUINT entry = catrl_registry_word(page, offset);
+    if (entry == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x51, 0x03, 0);
+
+    NUINT count = catrl_registry_word(page, 0);
+    if (count == (NUINT) 1) {
+        RESULT release = catmm_heap_free(page);
+        if (!status_code_is_success(release.status)) return RESULT(release.status, 0x51, 0x04, release.detail);
+        catrl_registry_write_page(registry->pages, pageIndex, 0);
+    } else {
+        catrl_registry_write_word(page, offset, 0);
+        catrl_registry_write_word(page, 0, (NUINT) (count - (NUINT) 1));
+    }
+
+    NUINT index = (NUINT) (entry - (NUINT) 1);
+    --registry->cardinality;
+    if (index != registry->cardinality) {
+        NUINT moved = catrl_registry_word(registry->keys, registry->cardinality);
+        POINTERW movedPage = catrl_registry_page(registry->pages, (NUINT) (moved / catrl_registry_page_size));
+        catrl_store((BYTE*) registry->data + (NUINT) (index * registry->size), (const BYTE*) registry->data + (NUINT) (registry->cardinality * registry->size), registry->size);
+        catrl_registry_write_word(registry->keys, index, moved);
+        catrl_registry_write_word(movedPage, catrl_registry_offset(moved), entry);
+    }
+    return RESULT(STATUS_CODE_SUCCESS, 0x51, 0x05, 0);
+}
+
+CATALYST_BOOL catrl_registry_contains(const CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity) {
+    return catrl_registry_find(registry, identity) != 0 ? TRUE : FALSE;
+}
+
+CATMMLIB_POINTERW catrl_registry_get(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity) {
+    NUINT entry = catrl_registry_find(registry, identity);
+    if (entry == 0) return 0;
+    return (BYTE*) registry->data + (NUINT) ((entry - (NUINT) 1) * registry->size);
+}
+
+CATALYST_BOOL catrl_registry_set(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity, CATMMLIB_POINTER element) {
+    POINTERW destination = catrl_registry_get(registry, identity);
+    if (destination == 0) return FALSE;
+    catrl_store(destination, element, registry->size);
+    return TRUE;
+}
+
+CATALYST_RESULT catrl_registry_clear(CATRLLIB_REGISTRY* registry) {
+    if (registry->cardinality == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x55, 0x01, 0);
+    while (registry->cardinality != 0) {
+        NUINT identity = catrl_registry_word(registry->keys, (NUINT) (registry->cardinality - (NUINT) 1));
+        RESULT removal = catrl_registry_deregister(registry, identity);
+        if (!status_code_is_success(removal.status)) return RESULT(removal.status, 0x55, 0x02, removal.detail);
+    }
+    return RESULT(STATUS_CODE_SUCCESS, 0x55, 0x03, 0);
+}
+
+CATALYST_RESULT catrl_registry_expand(CATRLLIB_REGISTRY* registry, CATALYST_NUINT slots) {
+    if (slots <= registry->slots) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x56, 0x01, 0);
+    if (slots > (NUINT) (CATALYST_NUINT_MAX / registry->size)) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x56, 0x02, 0);
+    if (slots > (NUINT) (CATALYST_NUINT_MAX / (NUINT) sizeof(NUINT))) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x56, 0x03, 0);
+
+    RESULT keys = catrl_grow_storage(&registry->keys, (NUINT) (slots * (NUINT) sizeof(NUINT)));
+    if (!status_code_is_success(keys.status)) return RESULT(keys.status, 0x56, 0x04, keys.detail);
+    RESULT data = catrl_grow_storage(&registry->data, (NUINT) (slots * registry->size));
+    if (!status_code_is_success(data.status)) return RESULT(data.status, 0x56, 0x05, data.detail);
+    registry->slots = slots;
+    return RESULT(STATUS_CODE_SUCCESS, 0x56, 0x06, 0);
+}
+
+CATALYST_RESULT catrl_registry_shrink(CATRLLIB_REGISTRY* registry) {
+    NUINT slots = catrl_shrink_capacity(registry->slots, registry->cardinality);
+    NUINT pslots = registry->pslots;
+    while (pslots != 0 && catrl_registry_page(registry->pages, (NUINT) (pslots - (NUINT) 1)) == 0) --pslots;
+    if (slots == registry->slots && pslots == registry->pslots) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x57, 0x01, 0);
+
+    if (slots != registry->slots) {
+        RESULT data = catmm_heap_realloc(&registry->data, (NUINT) (slots * registry->size));
+        if (!status_code_is_success(data.status)) return RESULT(data.status, 0x57, 0x02, data.detail);
+        registry->slots = slots;
+        RESULT keys = catmm_heap_realloc(&registry->keys, (NUINT) (slots * (NUINT) sizeof(NUINT)));
+        if (!status_code_is_success(keys.status)) return RESULT(keys.status, 0x57, 0x03, keys.detail);
+    }
+    if (pslots != registry->pslots) {
+        RESULT pages = catmm_heap_realloc(&registry->pages, (NUINT) (pslots * (NUINT) sizeof(POINTERW)));
+        if (!status_code_is_success(pages.status)) return RESULT(pages.status, 0x57, 0x04, pages.detail);
+        registry->pslots = pslots;
+    }
+    return RESULT(STATUS_CODE_SUCCESS, 0x57, 0x05, 0);
+}
+
+CATALYST_RESULT catrl_registry_free(CATRLLIB_REGISTRY* registry) {
+    if (registry->data == 0 && registry->keys == 0 && registry->pages == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x58, 0x01, 0);
+    RESULT clear = catrl_registry_clear(registry);
+    if (!status_code_is_success(clear.status)) return RESULT(clear.status, 0x58, 0x02, clear.detail);
+
+    if (registry->pages != 0) {
+        RESULT pages = catmm_heap_free(registry->pages);
+        if (!status_code_is_success(pages.status)) return RESULT(pages.status, 0x58, 0x03, pages.detail);
+        registry->pages = 0;
+        registry->pslots = 0;
+    }
+    if (registry->data != 0) {
+        RESULT data = catmm_heap_free(registry->data);
+        if (!status_code_is_success(data.status)) return RESULT(data.status, 0x58, 0x04, data.detail);
+        registry->data = 0;
+        registry->slots = 0;
+    }
+    if (registry->keys != 0) {
+        RESULT keys = catmm_heap_free(registry->keys);
+        if (!status_code_is_success(keys.status)) return RESULT(keys.status, 0x58, 0x05, keys.detail);
+        registry->keys = 0;
+    }
+    return RESULT(STATUS_CODE_SUCCESS, 0x58, 0x06, 0);
 }
 
 /* -------------------------------------------------------------------------------------------------

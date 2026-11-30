@@ -103,6 +103,18 @@ typedef struct CATRLLIB_POOL {
     CATALYST_NUINT capacity;
 } CATRLLIB_POOL;
 
+/** A finite collection of fixed-size elements associated with uniquely assigned numeric identities. */
+typedef struct CATRLLIB_REGISTRY {
+    CATMMLIB_POINTERW data;
+    CATMMLIB_POINTERW keys;
+    CATMMLIB_POINTERW pages;
+    CATALYST_NUINT size;
+    CATALYST_NUINT cardinality;
+    CATALYST_NUINT slots;
+    CATALYST_NUINT pslots;
+    CATALYST_NUINT next;
+} CATRLLIB_REGISTRY;
+
 /* -------------------------------------------------------------------------------------------------
  * C API :: HASHED COLLECTIONS
  * ------------------------------------------------------------------------------------------------- */
@@ -341,6 +353,40 @@ CATRLLIB_API CATALYST_RESULT catrl_pool_shrink(CATRLLIB_POOL* pool);
 
 /** Release data then bitmap, retaining slot size for reuse. Failure retains unreleased ownership for retry; no allocations is a no-op. */
 CATRLLIB_API CATALYST_RESULT catrl_pool_free(CATRLLIB_POOL* pool);
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: REGISTRY OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Initialize unused Registry storage without allocation. */
+CATRLLIB_API void catrl_registry_init(CATRLLIB_REGISTRY* registry, CATALYST_NUINT size);
+
+/** Copy an element into reserved storage and assign a new numeric identity. */
+CATRLLIB_API CATALYST_RESULT catrl_registry_register(CATRLLIB_REGISTRY* registry, CATMMLIB_POINTER element, CATALYST_NUINT* identity);
+
+/** Remove a registered identity and release its lookup page when empty. */
+CATRLLIB_API CATALYST_RESULT catrl_registry_deregister(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
+
+/** Determine whether an identity is registered. */
+CATRLLIB_API CATALYST_BOOL catrl_registry_contains(const CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
+
+/** Borrow the writable element associated with an identity or null if absent. */
+CATRLLIB_API CATMMLIB_POINTERW catrl_registry_get(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
+
+/** Replace the element associated with an existing identity. */
+CATRLLIB_API CATALYST_BOOL catrl_registry_set(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity, CATMMLIB_POINTER element);
+
+/** Remove registered elements and release their lookup pages without reusing identities. */
+CATRLLIB_API CATALYST_RESULT catrl_registry_clear(CATRLLIB_REGISTRY* registry);
+
+/** Increase the number of reserved element slots. */
+CATRLLIB_API CATALYST_RESULT catrl_registry_expand(CATRLLIB_REGISTRY* registry, CATALYST_NUINT slots);
+
+/** Reduce unused element and page-directory storage without invalidating live identities. */
+CATRLLIB_API CATALYST_RESULT catrl_registry_shrink(CATRLLIB_REGISTRY* registry);
+
+/** Release owned Registry storage while retaining the element size and identity sequence. */
+CATRLLIB_API CATALYST_RESULT catrl_registry_free(CATRLLIB_REGISTRY* registry);
 
 /* -------------------------------------------------------------------------------------------------
  * C API :: HASHSET OPERATIONS

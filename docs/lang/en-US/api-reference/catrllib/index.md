@@ -1,6 +1,6 @@
 # CATRLLIB
 
-Provides Set, Map, Array, File, Stream, Queue, Stack, Pool, HashSet, and HashMap operations with managed memory.
+Provides Set, Map, Array, File, Stream, Queue, Stack, Pool, Registry, HashSet, and HashMap operations with managed memory.
 
 **C Header:** `catrllib.h`  
 **C++ Header:** `catrllib.hpp`  
@@ -25,11 +25,13 @@ CATRLLIB uses [CATMMLIB](../catmmlib/index.md) for internal storage and lifecycl
 
 Initialize unused collection storage only; do not shallow-copy owning collections or modify bookkeeping directly. Synchronize access externally.
 
-Set, Map, Array, Queue, Stack, HashSet, and HashMap own copies of fixed-size byte representations. Initialize representation bytes consistently, including padding. Collections do not perform typed comparisons, construct or destroy objects, release referenced objects, or securely erase removed data.
+Set, Map, Array, Queue, Stack, Registry, HashSet, and HashMap own copies of fixed-size byte representations. Initialize representation bytes consistently, including padding. Collections do not perform typed comparisons, construct or destroy objects, release referenced objects, or securely erase removed data.
 
-Capacity counts slots, not bytes. Reserve space before insertion; insertion never allocates. Only live slots represent elements. Pool owns its slot and bitmap storage; clients initialize acquired slot contents before reading them. Queue, Stack, and Pool borrow pointers only while their relevant slot remains live; reacquire after mutation or resize/free attempts. Use current pointers after Map, HashSet, and HashMap resizing, including partial failure. Allocation extents use `CATALYST_NUINT` and follow CATMMLIB's allocation and resizing guarantees.
+Capacity counts slots, not bytes. Reserve space before insertion; insertion never allocates except Registry registration, which may allocate lookup pages and their directory. Only live slots represent elements. Pool owns its slot and bitmap storage; clients initialize acquired slot contents before reading them. Queue, Stack, and Pool borrow pointers only while their relevant slot remains live; reacquire after mutation or resize/free attempts. Use current pointers after Map, HashSet, and HashMap resizing, including partial failure. Allocation extents use `CATALYST_NUINT` and follow CATMMLIB's allocation and resizing guarantees.
 
 Copy inputs and removal outputs must lie outside the collection object and its allocations. Search inputs may identify live elements or keys, including Map and HashMap replacement keys.
+
+Registry assigns monotonically increasing numeric identities and never reuses them during the initialized object's lifetime. Its dense data and key storage share the logical slot count. Lookup uses lazily allocated 16-entry pages and constant-time numeric addressing; empty pages are released on deregistration. Registration can resize the page directory; the directory and partially occupied pages retain some unused storage. Deregistration may move the last element, so reacquire borrowed pointers after mutation or resize/free attempts. Identities are local to a Registry, not portable across objects or executions.
 
 HashSet and HashMap implement Set and Map relationships using a separate hash bucket index over contiguous live elements or keys. Hashing and equality operate on representation bytes; do not modify stored HashSet elements, HashMap keys, or bucket entries directly. HashMap values remain writable. Bucket capacity is distinct from element or pair capacity and normally equals twice that capacity; partial shrink or cleanup may retain additional buckets.
 
@@ -49,6 +51,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [CATRLLIB_QUEUE](#catrllib_queue) | A finite ordered collection of fixed-size elements retrieved in first-in, first-out order. |
 | [CATRLLIB_STACK](#catrllib_stack) | A finite ordered collection of fixed-size elements retrieved in last-in, first-out order. |
 | [CATRLLIB_POOL](#catrllib_pool) | A finite collection of fixed-size, reusable slots, each independently acquired or released. |
+| [CATRLLIB_REGISTRY](#catrllib_registry) | Finite collection of elements with uniquely assigned numeric identities. |
 | [CATRLLIB_HASHSET](#catrllib_hashset) | Finite, unordered collection of distinct elements indexed by hash. |
 | [CATRLLIB_HASHMAP](#catrllib_hashmap) | Finite collection of unique keys and their values, indexed by hash. |
 
@@ -118,6 +121,16 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_pool_expand](#catrl_pool_expand) | Increase capacity to the exact requested slot count; smaller or equal requests are no-ops. |
 | [catrl_pool_shrink](#catrl_pool_shrink) | Reduce capacity to the larger of half the current capacity (rounded down) and one past the highest occupied index (zero if empty). |
 | [catrl_pool_free](#catrl_pool_free) | Release data, then bitmap, retaining slot size for reuse. |
+| [catrl_registry_init](#catrl_registry_init) | Initialize unused Registry storage without allocation. |
+| [catrl_registry_register](#catrl_registry_register) | Copy an element into reserved storage and assign a new numeric identity. |
+| [catrl_registry_deregister](#catrl_registry_deregister) | Remove a registered identity and release its lookup page when empty. |
+| [catrl_registry_contains](#catrl_registry_contains) | Determine whether an identity is registered. |
+| [catrl_registry_get](#catrl_registry_get) | Borrow the writable element associated with an identity or null if absent. |
+| [catrl_registry_set](#catrl_registry_set) | Replace the element associated with an existing identity. |
+| [catrl_registry_clear](#catrl_registry_clear) | Remove registered elements and release their lookup pages without reusing identities. |
+| [catrl_registry_expand](#catrl_registry_expand) | Increase the number of reserved element slots. |
+| [catrl_registry_shrink](#catrl_registry_shrink) | Reduce unused element and page-directory storage without invalidating live identities. |
+| [catrl_registry_free](#catrl_registry_free) | Release owned Registry storage while retaining the element size and identity sequence. |
 | [catrl_hashset_init](#catrl_hashset_init) | Initialize an empty HashSet without allocation. |
 | [catrl_hashset_add](#catrl_hashset_add) | Copy an element if absent using the hash index. |
 | [catrl_hashset_remove](#catrl_hashset_remove) | Remove a member if present. |
@@ -358,6 +371,38 @@ typedef struct CATRLLIB_POOL {
 **C++ equivalent:** `catalyst::POOL`.
 
 Acquire scans for the lowest free index; release, contains, and get address the bitmap directly. Live indices survive resizing; pointers do not. Released indices may be reused, with no generation counter. Unoccupied bytes are not elements and may contain old contents; acquisition does not initialize them. Partial resize or cleanup can retain extra owned bitmap storage even at zero logical capacity.
+
+### CATRLLIB_REGISTRY
+
+A finite collection of fixed-size elements associated with uniquely assigned numeric identities.
+
+```c
+typedef struct CATRLLIB_REGISTRY {
+    CATMMLIB_POINTERW data;
+    CATMMLIB_POINTERW keys;
+    CATMMLIB_POINTERW pages;
+    CATALYST_NUINT size;
+    CATALYST_NUINT cardinality;
+    CATALYST_NUINT slots;
+    CATALYST_NUINT pslots;
+    CATALYST_NUINT next;
+} CATRLLIB_REGISTRY;
+```
+
+**Fields:**
+
+- `data`: Owned contiguous element storage; only the first `cardinality` slots are live.  
+- `keys`: Owned reverse mapping of dense slots to numeric identities, represented by native `CATALYST_NUINT` values.  
+- `pages`: Owned directory of independently allocated lookup pages; null entries have no allocated page. Each page holds a live count and 16 dense indices plus one (zero denotes absence).  
+- `size`: Nonzero bytes per element, fixed at initialization.  
+- `cardinality`: Number of live elements.  
+- `slots`: Shared logical capacity of data and keys; partial resize may retain extra storage.  
+- `pslots`: Number of addressable directory slots, not the number of allocated pages.  
+- `next`: Next unissued identity; `CATALYST_NUINT_MAX` denotes exhausted identity space and is never issued.
+
+**C++ equivalent:** `catalyst::REGISTRY`.
+
+Element bytes need not be unique. Identities start at zero and remain stable while registered, irrespective of physical storage order; deregistered identities are never reissued by this initialized object, even after clear or free. Reinitialization begins a new identity domain. No hashing or string operations are used. Resolution is O(1); removal is O(1) in element count plus the cost of copying one element and any heap release. Registration is O(1) with reserved element storage and an existing page, but may allocate a page or resize the directory. Directory growth is geometric where representable. Do not change keys, pages, or bookkeeping directly. All allocations belong to the Registry.
 
 ### CATRLLIB_HASHSET
 
@@ -1797,6 +1842,282 @@ Release data, then bitmap, retaining slot size for reuse. After successful data 
 | `0x823C0300` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Release bitmap | — |
 | `0x843C0300` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Release bitmap | — |
 | `0x003C0400` | `SUCCESS` | Clear ownership | — |
+
+### catrl_registry_init
+
+```c
+void catrl_registry_init(CATRLLIB_REGISTRY* registry, CATALYST_NUINT size);
+```
+
+Initialize unused storage without allocation. Do not initialize an object that still owns storage; reinitialization starts a new identity domain.
+
+**Parameters:**
+
+- `registry`: Writable unused Registry storage.  
+- `size`: Nonzero bytes per element.
+
+**C++ equivalent:** `catalyst::registry_init`.
+
+### catrl_registry_register
+
+```c
+CATALYST_RESULT catrl_registry_register(CATRLLIB_REGISTRY* registry, CATMMLIB_POINTER element, CATALYST_NUINT* identity);
+```
+
+Copy an element and assign the next unissued identity. Reserve element slots using expand first. The page directory may grow and the required page may be allocated. On failure the output, live elements and next identity are unchanged; a larger directory may remain owned.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry.  
+- `element`: Readable `size` bytes outside the Registry and its allocations.  
+- `identity`: Writable numeric output outside the Registry, its allocations, and the element bytes.
+
+**C++ equivalent:** `catalyst::registry_register`.
+
+**Context:** `0x50`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x90500100` | `ERROR_BUFFER_OVERFLOW`: identity space exhausted | Reject identity | — |
+| `0x90500200` | `ERROR_BUFFER_OVERFLOW`: no reserved element slot | Reject insertion | — |
+| `0x90500300` | `ERROR_BUFFER_OVERFLOW`: directory extent unrepresentable | Reject extent | — |
+| `0x82500400` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Grow directory | — |
+| `0x84500400` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Grow directory | — |
+| `0x86500400` | `ERROR_SYSTEM_NOT_SUPPORTED`: native allocation configuration unsupported | Grow directory | — |
+| `0x90500400` | `ERROR_BUFFER_OVERFLOW`: CATMMLIB extent unrepresentable | Grow directory | — |
+| `0x91500400` | `ERROR_ALLOCATION_FAILED`: allocation or resize failed | Grow directory | — |
+| `0x82500484` | `ERROR_INVALID_STATE`: dual cleanup failure | Grow directory | Other failure is ERROR_ACCESS_DENIED |
+| `0x84500482` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Grow directory | Other failure is ERROR_INVALID_STATE |
+| `0x82500500` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Allocate page | — |
+| `0x84500500` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Allocate page | — |
+| `0x86500500` | `ERROR_SYSTEM_NOT_SUPPORTED`: native allocation configuration unsupported | Allocate page | — |
+| `0x90500500` | `ERROR_BUFFER_OVERFLOW`: CATMMLIB extent unrepresentable | Allocate page | — |
+| `0x91500500` | `ERROR_ALLOCATION_FAILED`: allocation or resize failed | Allocate page | — |
+| `0x82500584` | `ERROR_INVALID_STATE`: dual cleanup failure | Allocate page | Other failure is ERROR_ACCESS_DENIED |
+| `0x84500582` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Allocate page | Other failure is ERROR_INVALID_STATE |
+| `0x00500600` | `SUCCESS` | Assign identity and insert element | — |
+
+### catrl_registry_deregister
+
+```c
+CATALYST_RESULT catrl_registry_deregister(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
+```
+
+Remove an identity if present; otherwise succeed without change. If its page would become empty, release it before changing the logical collection. Failure leaves the identity and elements unchanged. On success the last dense element may move into the removed slot; remaining identities are unchanged.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry.  
+- `identity`: Any representable numeric identity.
+
+**C++ equivalent:** `catalyst::registry_deregister`.
+
+**Context:** `0x51`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x01510100` | `SUCCESS_NOOP`: outside directory | Check page index | — |
+| `0x01510200` | `SUCCESS_NOOP`: page absent | Check page | — |
+| `0x01510300` | `SUCCESS_NOOP`: identity absent | Check entry | — |
+| `0x82510400` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Release empty page | — |
+| `0x84510400` | `ERROR_ACCESS_DENIED`: release denied | Release empty page | — |
+| `0x00510500` | `SUCCESS` | Remove and repair mapping | — |
+
+### catrl_registry_contains
+
+```c
+CATALYST_BOOL catrl_registry_contains(const CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
+```
+
+Test registration using the numeric lookup.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry.  
+- `identity`: Any representable numeric identity.
+
+**Returns:** `CATALYST_TRUE` if live; `CATALYST_FALSE` otherwise.
+
+**C++ equivalent:** `catalyst::registry_contains`.
+
+### catrl_registry_get
+
+```c
+CATMMLIB_POINTERW catrl_registry_get(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
+```
+
+Borrow a writable element without transferring ownership. Reacquire after mutation or resize/free attempts; never free independently.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry.  
+- `identity`: Any representable numeric identity.
+
+**Returns:** Writable element pointer, or null if absent.
+
+**C++ equivalent:** `catalyst::registry_get`.
+
+### catrl_registry_set
+
+```c
+CATALYST_BOOL catrl_registry_set(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity, CATMMLIB_POINTER element);
+```
+
+Replace the registered element's bytes without changing its identity or allocating.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry.  
+- `identity`: Any representable numeric identity.  
+- `element`: Readable `size` bytes outside the Registry and its allocations.
+
+**Returns:** `CATALYST_TRUE` if replaced; `CATALYST_FALSE` if absent.
+
+**C++ equivalent:** `catalyst::registry_set`.
+
+### catrl_registry_clear
+
+```c
+CATALYST_RESULT catrl_registry_clear(CATRLLIB_REGISTRY* registry);
+```
+
+Remove elements from the end of dense storage and release empty pages, retaining element slots and the directory. On failure, already removed identities remain absent and all remaining elements stay valid. The identity sequence is not reset.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry.
+
+**C++ equivalent:** `catalyst::registry_clear`.
+
+**Context:** `0x55`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x01550100` | `SUCCESS_NOOP`: empty registry | Keep storage | — |
+| `0x82550200` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Remove element and release page | — |
+| `0x84550200` | `ERROR_ACCESS_DENIED`: release denied | Remove element and release page | — |
+| `0x00550300` | `SUCCESS` | Clear live elements | — |
+
+### catrl_registry_expand
+
+```c
+CATALYST_RESULT catrl_registry_expand(CATRLLIB_REGISTRY* registry, CATALYST_NUINT slots);
+```
+
+Reserve the exact requested larger number of element slots without allocating lookup pages. Smaller or equal requests are no-ops. Failure preserves logical slots and live elements, but may retain extra key storage. Reacquire borrowed pointers after every resize attempt.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry.  
+- `slots`: Requested shared element slot count, not bytes.
+
+**C++ equivalent:** `catalyst::registry_expand`.
+
+**Context:** `0x56`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x01560100` | `SUCCESS_NOOP`: requested slots not larger | Keep storage | — |
+| `0x90560200` | `ERROR_BUFFER_OVERFLOW`: element extent unrepresentable | Reject data extent | — |
+| `0x90560300` | `ERROR_BUFFER_OVERFLOW`: key extent unrepresentable | Reject key extent | — |
+| `0x82560400` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Resize keys | — |
+| `0x84560400` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Resize keys | — |
+| `0x86560400` | `ERROR_SYSTEM_NOT_SUPPORTED`: native allocation configuration unsupported | Resize keys | — |
+| `0x90560400` | `ERROR_BUFFER_OVERFLOW`: CATMMLIB extent unrepresentable | Resize keys | — |
+| `0x91560400` | `ERROR_ALLOCATION_FAILED`: allocation or resize failed | Resize keys | — |
+| `0x82560484` | `ERROR_INVALID_STATE`: dual cleanup failure | Resize keys | Other failure is ERROR_ACCESS_DENIED |
+| `0x84560482` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize keys | Other failure is ERROR_INVALID_STATE |
+| `0x82560500` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Resize data | — |
+| `0x84560500` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Resize data | — |
+| `0x86560500` | `ERROR_SYSTEM_NOT_SUPPORTED`: native allocation configuration unsupported | Resize data | — |
+| `0x90560500` | `ERROR_BUFFER_OVERFLOW`: CATMMLIB extent unrepresentable | Resize data | — |
+| `0x91560500` | `ERROR_ALLOCATION_FAILED`: allocation or resize failed | Resize data | — |
+| `0x82560584` | `ERROR_INVALID_STATE`: dual cleanup failure | Resize data | Other failure is ERROR_ACCESS_DENIED |
+| `0x84560582` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize data | Other failure is ERROR_INVALID_STATE |
+| `0x00560600` | `SUCCESS` | Commit slots | — |
+
+### catrl_registry_shrink
+
+```c
+CATALYST_RESULT catrl_registry_shrink(CATRLLIB_REGISTRY* registry);
+```
+
+Reduce element slots to the larger of half the current count (rounded down) and cardinality. Trim trailing unallocated directory entries. Preserve live identities and data. If key or directory resizing fails after data resizing, the smaller logical element slot count remains; unreleased storage remains owned.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry.
+
+**C++ equivalent:** `catalyst::registry_shrink`.
+
+**Context:** `0x57`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x01570100` | `SUCCESS_NOOP`: target sizes unchanged | Keep storage | — |
+| `0x82570200` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Resize data | — |
+| `0x84570200` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Resize data | — |
+| `0x86570200` | `ERROR_SYSTEM_NOT_SUPPORTED`: native allocation configuration unsupported | Resize data | — |
+| `0x90570200` | `ERROR_BUFFER_OVERFLOW`: CATMMLIB extent unrepresentable | Resize data | — |
+| `0x91570200` | `ERROR_ALLOCATION_FAILED`: allocation or resize failed | Resize data | — |
+| `0x82570284` | `ERROR_INVALID_STATE`: dual cleanup failure | Resize data | Other failure is ERROR_ACCESS_DENIED |
+| `0x84570282` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize data | Other failure is ERROR_INVALID_STATE |
+| `0x82570300` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Resize keys | — |
+| `0x84570300` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Resize keys | — |
+| `0x86570300` | `ERROR_SYSTEM_NOT_SUPPORTED`: native allocation configuration unsupported | Resize keys | — |
+| `0x90570300` | `ERROR_BUFFER_OVERFLOW`: CATMMLIB extent unrepresentable | Resize keys | — |
+| `0x91570300` | `ERROR_ALLOCATION_FAILED`: allocation or resize failed | Resize keys | — |
+| `0x82570384` | `ERROR_INVALID_STATE`: dual cleanup failure | Resize keys | Other failure is ERROR_ACCESS_DENIED |
+| `0x84570382` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize keys | Other failure is ERROR_INVALID_STATE |
+| `0x82570400` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Resize directory | — |
+| `0x84570400` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Resize directory | — |
+| `0x86570400` | `ERROR_SYSTEM_NOT_SUPPORTED`: native allocation configuration unsupported | Resize directory | — |
+| `0x90570400` | `ERROR_BUFFER_OVERFLOW`: CATMMLIB extent unrepresentable | Resize directory | — |
+| `0x91570400` | `ERROR_ALLOCATION_FAILED`: allocation or resize failed | Resize directory | — |
+| `0x82570484` | `ERROR_INVALID_STATE`: dual cleanup failure | Resize directory | Other failure is ERROR_ACCESS_DENIED |
+| `0x84570482` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize directory | Other failure is ERROR_INVALID_STATE |
+| `0x00570500` | `SUCCESS` | Commit storage reductions | — |
+
+### catrl_registry_free
+
+```c
+CATALYST_RESULT catrl_registry_free(CATRLLIB_REGISTRY* registry);
+```
+
+Clear live elements, then release the page directory, data, and keys in order. On failure, retain unreleased ownership for retry; previously removed elements remain absent. Retain element size and next identity for reuse. No owned allocations is a no-op.
+
+**Parameters:**
+
+- `registry`: Valid initialized Registry, including a partially freed object.
+
+**C++ equivalent:** `catalyst::registry_free`.
+
+**Context:** `0x58`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x01580100` | `SUCCESS_NOOP`: no owned allocations | Keep empty registry | — |
+| `0x82580200` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Clear elements | — |
+| `0x84580200` | `ERROR_ACCESS_DENIED`: release denied | Clear elements | — |
+| `0x82580300` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Release directory | — |
+| `0x84580300` | `ERROR_ACCESS_DENIED`: release denied | Release directory | — |
+| `0x82580400` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Release data | — |
+| `0x84580400` | `ERROR_ACCESS_DENIED`: release denied | Release data | — |
+| `0x82580500` | `ERROR_INVALID_STATE`: release or pending cleanup failed | Release keys | — |
+| `0x84580500` | `ERROR_ACCESS_DENIED`: release denied | Release keys | — |
+| `0x00580600` | `SUCCESS` | Clear ownership | — |
 
 ### catrl_hashset_init
 

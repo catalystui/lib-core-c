@@ -31,6 +31,9 @@ typedef ::CATRLLIB_STACK STACK;
 /** Alias of the C collection type; retains its ownership and lifetime contracts. */
 typedef ::CATRLLIB_POOL POOL;
 
+/** Alias of the C collection type; retains its ownership and lifetime contracts. */
+typedef ::CATRLLIB_REGISTRY REGISTRY;
+
 /* -------------------------------------------------------------------------------------------------
  * C++ API :: HASHED COLLECTIONS
  * ------------------------------------------------------------------------------------------------- */
@@ -371,6 +374,50 @@ inline RESULT pool_shrink(POOL* pool) {
 /** Release data then bitmap, retaining slot size for reuse. Failure retains unreleased ownership for retry; no allocations is a no-op. */
 inline RESULT pool_free(POOL* pool) {
     return ::catrl_pool_free(pool);
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * C++ API :: REGISTRY OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+inline void registry_init(REGISTRY* registry, NUINT size) {
+    ::catrl_registry_init(registry, size);
+}
+
+inline RESULT registry_register(REGISTRY* registry, POINTER element, NUINT* identity) {
+    return ::catrl_registry_register(registry, element, identity);
+}
+
+inline RESULT registry_deregister(REGISTRY* registry, NUINT identity) {
+    return ::catrl_registry_deregister(registry, identity);
+}
+
+inline BOOL registry_contains(const REGISTRY* registry, NUINT identity) {
+    return ::catrl_registry_contains(registry, identity);
+}
+
+inline POINTERW registry_get(REGISTRY* registry, NUINT identity) {
+    return ::catrl_registry_get(registry, identity);
+}
+
+inline BOOL registry_set(REGISTRY* registry, NUINT identity, POINTER element) {
+    return ::catrl_registry_set(registry, identity, element);
+}
+
+inline RESULT registry_clear(REGISTRY* registry) {
+    return ::catrl_registry_clear(registry);
+}
+
+inline RESULT registry_expand(REGISTRY* registry, NUINT slots) {
+    return ::catrl_registry_expand(registry, slots);
+}
+
+inline RESULT registry_shrink(REGISTRY* registry) {
+    return ::catrl_registry_shrink(registry);
+}
+
+inline RESULT registry_free(REGISTRY* registry) {
+    return ::catrl_registry_free(registry);
 }
 
 /* -------------------------------------------------------------------------------------------------
