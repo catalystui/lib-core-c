@@ -52,6 +52,13 @@ static inline NUINT catst_advance(UTF8 text, NUINT size, NUINT offset, NUINT cou
     #endif
     const BYTE width = (BYTE) sizeof(CATST_SCAN_WORD);
     const CATST_SCAN_WORD high = (CATST_SCAN_WORD) (ones << 7);
+    if (count < (NUINT) width) {
+        while (count != 0) {
+            offset = (NUINT) (offset + catst_width(text[offset]));
+            --count;
+        }
+        return offset;
+    }
     while (count >= (NUINT) width && (NUINT) (size - offset) >= (NUINT) width) {
         CATST_SCAN_WORD word;
         __builtin_memcpy(&word, text + offset, sizeof(word));
@@ -79,24 +86,21 @@ static inline RESULT catst_measure(UTF8 text, NUINT* size, CONTEXT_CODE context)
     NUINT length = 0;
     const NUINT limit = (NUINT) (CATALYST_NUINT_MAX - (NUINT) 1);
     for (;;) {
-        BYTE first = text[length];
-        if (first == 0) break;
+        /* Unsigned byte subtraction recognizes 1..127 with a single range test. */
+        while (length != limit && (BYTE) (text[length] - (BYTE) 1) < (BYTE) 0x7Fu) ++length;
+        if (text[length] == 0) break;
         if (length == limit) {
             return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, 0x01, 0);
         }
-        if (first < (BYTE) 0x80u) {
-            ++length;
-        } else {
-            NUINT consumed;
-            RESULT validated = catte_utf8_decode_scalar<FALSE>(text + length, 0, &consumed);
-            if (!status_code_is_success(validated.status)) {
-                return RESULT(validated.status, context, 0x01, validated.detail);
-            }
-            if (consumed > (NUINT) (limit - length)) {
-                return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, 0x01, 0);
-            }
-            length = (NUINT) (length + consumed);
+        NUINT consumed;
+        RESULT validated = catte_utf8_decode_scalar<FALSE>(text + length, 0, &consumed);
+        if (!status_code_is_success(validated.status)) {
+            return RESULT(validated.status, context, 0x01, validated.detail);
         }
+        if (consumed > (NUINT) (limit - length)) {
+            return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, 0x01, 0);
+        }
+        length = (NUINT) (length + consumed);
     }
     *size = length;
     return RESULT(STATUS_CODE_SUCCESS, context, 0x01, 0);
@@ -139,14 +143,15 @@ static inline void catst_replace_bytes(STRING* string, NUINT offset, NUINT remov
 static inline RESULT catst_append_bytes(STRING* string, UTF8 text, NUINT added, CONTEXT_CODE context, OPERATION_CODE operation) {
     if (added == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, context, operation, 0);
     NUINT offset = catst_size(string);
-    if (added > (NUINT) (CATALYST_NUINT_MAX - (NUINT) 1 - offset)) {
-        return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, operation, 0);
-    }
-    NUINT size = (NUINT) (offset + added);
-    if (size >= string->data.capacity) {
-        RESULT grown = catst_grow(string, size, context, operation);
+    /* Capacity includes the terminator; a fitting payload cannot overflow. */
+    if (added >= (NUINT) (string->data.capacity - offset)) {
+        if (added > (NUINT) (CATALYST_NUINT_MAX - (NUINT) 1 - offset)) {
+            return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, operation, 0);
+        }
+        RESULT grown = catst_grow(string, (NUINT) (offset + added), context, operation);
         if (!status_code_is_success(grown.status)) return grown;
     }
+    NUINT size = (NUINT) (offset + added);
     UTF8W data = (UTF8W) string->data.data;
     catst_copy(data + offset, text, added);
     data[size] = 0;
@@ -156,16 +161,14 @@ static inline RESULT catst_append_bytes(STRING* string, UTF8 text, NUINT added, 
 
 /* Replace unequal-width validated ranges in nonempty storage, preserving text on failure. */
 static inline RESULT catst_replace(STRING* string, NUINT offset, NUINT removed, UTF8 text, NUINT added, CONTEXT_CODE context, OPERATION_CODE operation) {
-    if (added > removed) {
-        NUINT remaining = (NUINT) (catst_size(string) - removed);
+    NUINT remaining = (NUINT) (catst_size(string) - removed);
+    /* Shrinking ranges already fit; growing ranges need checks only when capacity is insufficient. */
+    if (added >= (NUINT) (string->data.capacity - remaining)) {
         if (added > (NUINT) (CATALYST_NUINT_MAX - (NUINT) 1 - remaining)) {
             return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, operation, 0);
         }
-        NUINT size = (NUINT) (remaining + added);
-        if (size >= string->data.capacity) {
-            RESULT grown = catst_grow(string, size, context, operation);
-            if (!status_code_is_success(grown.status)) return grown;
-        }
+        RESULT grown = catst_grow(string, (NUINT) (remaining + added), context, operation);
+        if (!status_code_is_success(grown.status)) return grown;
     }
     catst_replace_bytes(string, offset, removed, text, added);
     return RESULT(STATUS_CODE_SUCCESS, context, operation, 0);
@@ -297,9 +300,15 @@ CATALYST_RESULT catst_string_assign(CATSTLIB_STRING* string, CATALYST_UTF8 text)
 }
 
 CATALYST_RESULT catst_string_append(CATSTLIB_STRING* string, CATALYST_UTF8 text) {
-    NUINT size;
-    RESULT measured = catst_measure(text, &size, 0x0B);
-    if (!status_code_is_success(measured.status)) return measured;
+    NUINT size = 0;
+    if (text[0] != 0) {
+        if (text[0] < (BYTE) 0x80u && text[1] == 0) {
+            size = 1;
+        } else {
+            RESULT measured = catst_measure(text, &size, 0x0B);
+            if (!status_code_is_success(measured.status)) return measured;
+        }
+    }
     return catst_append_bytes(string, text, size, 0x0B, 0x02);
 }
 
