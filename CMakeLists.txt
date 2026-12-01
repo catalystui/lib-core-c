@@ -53,6 +53,18 @@ configure_target(
         ${CATMMLIB_PLATFORM_SOURCE}
 )
 
+# catcvlib
+add_library(catcvlib_shared SHARED)
+add_library(catcvlib_static STATIC)
+configure_target(
+    NAME catcv
+    TARGETS catcvlib_shared catcvlib_static
+    SOURCES
+        src/catcvlib.cpp
+)
+target_link_libraries(catcvlib_shared PRIVATE catmmlib_shared)
+target_link_libraries(catcvlib_static PRIVATE catmmlib_static)
+
 # catrllib
 add_library(catrllib_shared SHARED)
 add_library(catrllib_static STATIC)
@@ -121,6 +133,7 @@ endif()
 # Export each shared library's C ABI and propagate its import definition.
 target_compile_definitions(cattelib_shared PRIVATE CATTELIB_EXPORTS INTERFACE CATTELIB_USE_DLL)
 target_compile_definitions(catmmlib_shared PRIVATE CATMMLIB_EXPORTS INTERFACE CATMMLIB_USE_DLL)
+target_compile_definitions(catcvlib_shared PRIVATE CATCVLIB_EXPORTS INTERFACE CATCVLIB_USE_DLL)
 target_compile_definitions(catrllib_shared PRIVATE CATRLLIB_EXPORTS INTERFACE CATRLLIB_USE_DLL)
 target_compile_definitions(catstlib_shared PRIVATE CATSTLIB_EXPORTS INTERFACE CATSTLIB_USE_DLL)
 target_compile_definitions(catoolib_shared PRIVATE CATOOLIB_EXPORTS INTERFACE CATOOLIB_USE_DLL)
@@ -153,6 +166,7 @@ endif()
 set(CATALYST_RELEASE_LIBRARIES
     cattelib_shared cattelib_static
     catmmlib_shared catmmlib_static
+    catcvlib_shared catcvlib_static
     catrllib_shared catrllib_static
     catstlib_shared catstlib_static
     catoolib_shared catoolib_static

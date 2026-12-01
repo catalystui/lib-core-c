@@ -29,7 +29,7 @@ Core provides portable C ABI building blocks based on the [Foundational Definiti
 Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmetic, using wider representations where beneficial. It supports every CatalystUI layer and sensory domain; platform-specific services require a native backend.
 
 > [!NOTE]
-> Core is in beta development (1.0.0-beta.4). Foundational types, text encoding, memory, collections, UTF-8 strings, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
+> Core is in beta development (1.0.0-beta.4). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
 
 ## Libraries
 
@@ -59,6 +59,15 @@ Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmeti
 
 <p style="margin:0 0 0.85rem;max-width:20rem;">Allocate, resize, and operate on memory.</p>
 <small style="opacity:0.8;margin-top:auto;">Link: <code>catmm</code></small>
+</div>
+
+<div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 19%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 3%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">
+<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block;width:32px;height:32px;margin:0.15rem auto 0.8rem;opacity:0.9;"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/></svg>
+
+**[CATCVLIB](api-reference/catcvlib/index.md)**
+
+<p style="margin:0 0 0.85rem;max-width:20rem;">Convert numbers and binary data to and from invariant UTF-8.</p>
+<small style="opacity:0.8;margin-top:auto;">Link: <code>catcv</code></small>
 </div>
 
 <div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 22%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 4%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">

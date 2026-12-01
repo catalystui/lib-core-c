@@ -33,6 +33,11 @@
                     "alignment": "block"
                 },
                 {
+                    "title": "CATCVLIB",
+                    "path": "/api-reference/catcvlib",
+                    "alignment": "block"
+                },
+                {
                     "title": "CATRLLIB",
                     "path": "/api-reference/catrllib",
                     "alignment": "block"

@@ -7,6 +7,7 @@ Reference documentation for the public APIs of CatalystUI Core.
 | [CATALYST](catalyst/index.md) | Foundational numeric types, text representations, and operation results. |
 | [CATTELIB](cattelib/index.md) | Text encoding, decoding, string length, and conversion. |
 | [CATMMLIB](catmmlib/index.md) | Memory allocation, resizing, and byte operations. |
+| [CATCVLIB](catcvlib/index.md) | Invariant numeric parsing, formatting, hexadecimal, and Base64. |
 | [CATRLLIB](catrllib/index.md) | Set, Map, Array, File, Stream, Queue, Stack, Pool, Registry, HashSet, and HashMap. |
 | [CATSTLIB](catstlib/index.md) | Explicitly owned UTF-8 strings, manipulation, and exact comparison. |
 | [CATTRLIB](cattrlib/index.md) | Events, process and thread execution, bounded dispatch, and work selection. |
