@@ -13,6 +13,8 @@ static void check(BOOL condition, const char* name) {
     if (!condition) {
         ++failed;
         std::printf("FAIL: %s\n", name);
+    } else {
+        std::printf("PASS: %s\n", name);
     }
 }
 
@@ -21,6 +23,8 @@ static void check_result(RESULT result, STATUS_CODE status, CONTEXT_CODE context
     if (result.status != status || result.context != context || result.operation != operation || result.detail != detail) {
         ++failed;
         std::printf("FAIL: %s: expected %02X%02X%02X%02X, received %02X%02X%02X%02X\n", name, (unsigned int) status, (unsigned int) context, (unsigned int) operation, (unsigned int) detail, (unsigned int) result.status, (unsigned int) result.context, (unsigned int) result.operation, (unsigned int) result.detail);
+    } else {
+        std::printf("PASS: %s (Result %02X%02X%02X%02X)\n", name, (unsigned int) result.status, (unsigned int) result.context, (unsigned int) result.operation, (unsigned int) result.detail);
     }
 }
 
@@ -1658,38 +1662,55 @@ static void test_double() {
 #endif
 
 int main() {
+    std::printf("CATCVLIB Tests\n\n--- Format ABI ---\n");
     check(sizeof(FORMAT) == 1 && FORMAT_DEFAULT == 0 && FORMAT_RADIX_MASK == 0x03 && FORMAT_NOTATION_MASK == 0x0C && FORMAT_OPTIONS_MASK == 0xF0 ? TRUE : FALSE, "format ABI");
+    std::printf("\n--- BIT and BOOL conversions ---\n");
     test_logical();
+    std::printf("\n--- NIBBLE conversions ---\n");
     test_nibble();
+    std::printf("\n--- BYTE conversions ---\n");
     test_byte();
+    std::printf("\n--- SBYTE conversions ---\n");
     test_sbyte();
 #if CATALYST_SUPPORTS_16BIT
+    std::printf("\n--- SHORT conversions ---\n");
     test_short();
 #endif
 #if CATALYST_SUPPORTS_16BIT
+    std::printf("\n--- USHORT conversions ---\n");
     test_ushort();
 #endif
 #if CATALYST_SUPPORTS_32BIT
+    std::printf("\n--- INT conversions ---\n");
     test_int();
 #endif
 #if CATALYST_SUPPORTS_32BIT
+    std::printf("\n--- UINT conversions ---\n");
     test_uint();
 #endif
 #if CATALYST_SUPPORTS_64BIT
+    std::printf("\n--- LONG conversions ---\n");
     test_long();
 #endif
 #if CATALYST_SUPPORTS_64BIT
+    std::printf("\n--- ULONG conversions ---\n");
     test_ulong();
 #endif
+    std::printf("\n--- NINT conversions ---\n");
     test_nint();
+    std::printf("\n--- NUINT conversions ---\n");
     test_nuint();
+    std::printf("\n--- Hexadecimal and Base64 conversions ---\n");
     test_binary();
 #if CATALYST_SUPPORTS_SINGLE
+    std::printf("\n--- SINGLE conversions ---\n");
     test_single();
 #endif
 #if CATALYST_SUPPORTS_DOUBLE
+    std::printf("\n--- DOUBLE conversions ---\n");
     test_double();
 #endif
+    std::printf("\n--- Direct C ABI ---\n");
     // Exercise the C ABI directly in addition to every C++ wrapper.
     const UTF8_CODE_UNIT one[] = { 0x31, 0x00 };
     CATALYST_BYTE value = 0;
