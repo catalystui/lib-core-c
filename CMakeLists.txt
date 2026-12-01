@@ -148,6 +148,7 @@ if(CATALYST_CORE_BUILD_TESTS)
     )
 
     # Test sources are discovered above; add the corresponding modules for their companion tests.
+    target_link_libraries(test_catcvlib PRIVATE catcvlib_static)
     target_link_libraries(test_catmmlib PRIVATE catmmlib_static)
     target_link_libraries(perf_catmmlib PRIVATE catmmlib_static)
     target_link_libraries(test_catrllib PRIVATE catrllib_static)
@@ -173,7 +174,7 @@ set(CATALYST_RELEASE_LIBRARIES
 )
 set(CATALYST_RELEASE_EXECUTABLES)
 if(CATALYST_CORE_BUILD_TESTS)
-    set(CATALYST_RELEASE_EXECUTABLES test_cattelib test_catmmlib test_catrllib perf_cattelib perf_catmmlib perf_catrllib test_catoolib perf_catoolib test_catstlib perf_catstlib)
+    set(CATALYST_RELEASE_EXECUTABLES test_catcvlib test_cattelib test_catmmlib test_catrllib perf_cattelib perf_catmmlib perf_catrllib test_catoolib perf_catoolib test_catstlib perf_catstlib)
 endif()
 
 if(TARGET cattrlib_static)
