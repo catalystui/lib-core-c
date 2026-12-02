@@ -19,17 +19,17 @@ Provides Event, Process, Thread and Dispatcher operations for notification, exec
 
 ## Usage Notes
 
-CATTRLIB implements FRELSPEC Process, Thread, and Dispatcher relationships. Bookkeeping uses Catalyst memory and collections; execution and synchronization use POSIX (Linux/macOS) or Win32 (Windows). CMake builds this module only for those targets.
+CATTRLIB implements FRELSPEC Process, Thread, and Dispatcher relationships. Catalyst memory and collections provide bookkeeping; POSIX (Linux/macOS) or Win32 (Windows) provides execution and synchronization. CMake builds CATTRLIB only on these targets.
 
-Standalone Events own an ordered Array of subscribers and borrow subscriber contexts. They invoke synchronously on the calling thread and require no native event handle. Callers synchronize mutation against all access; concurrent invocation of an unchanged Event is permitted if subscriber contexts are synchronized. Do not change subscriptions or free an Event during invocation.
+Standalone Events own ordered subscriber Arrays, borrow contexts, and invoke synchronously on the calling thread without native event handles. Synchronize mutation against all access; unchanged Events allow concurrent invocation with synchronized contexts. Do not change subscriptions or free during invocation.
 
-Initialize unused storage; do not shallow-copy owning records, change fields, or free their allocations separately. Processes must outlive borrowing Threads, and Threads must outlive borrowing Dispatchers. Preserve executable and argument lifetimes; serialize lifecycle changes against external use. Initialized dispatchers synchronize submission, counting, waiting, polling, and closing internally.
+Initialize unused storage; do not shallow-copy owners, change fields, or free allocations separately. Processes outlive borrowing Threads, which outlive borrowing Dispatchers. Preserve executable/argument lifetimes and serialize lifecycle changes against external use. Dispatchers synchronize submission, counting, waiting, polling, and closing internally.
 
-A dispatcher does not start, join, or service its thread; the associated thread calls wait and poll for queued work. Submissions from that thread execute directly, without queue selection. Close admission before service ends if callers may submit or wait. Closing is not quiescence: all access must cease before free. Callbacks must return normally; cancellation by native APIs, forced termination, and cyclic awaited dependencies are outside the contract.
+The associated thread services its dispatcher through wait and poll; the dispatcher neither starts nor joins it. Same-thread submissions execute directly without queue selection. Close admission before service ends if callers may submit or wait; establish quiescence before free. Callbacks must return normally; native cancellation, forced termination, and cyclic awaited dependencies are outside the contract.
 
-Pending invocations are distinct even when executable references and arguments match. Invocation records are reserved in a Pool. FIFO membership uses a Queue only; custom selection uses a Set only. The public count operation works in both modes. A custom rule receives live references while holding the monitor and must not modify pending storage or reenter the dispatcher.
+Invocations remain distinct even with identical executables and arguments. A Pool reserves invocation records; FIFO uses only a Queue, custom selection only a Set. Count works in both modes. Custom rules receive live references under the monitor; do not mutate pending storage or reenter the dispatcher.
 
-Native failures map to Catalyst status codes; native error numbers are not Result detail. Allocation and collection failures retain applicable status and detail at the public boundary. Result tables show the mapped outcomes; availability of native failures depends on backend and underlying operation.
+Native failures map to Catalyst statuses, not native error numbers in Result detail. Allocation and collection failures retain applicable status/detail. Result tables describe mapped outcomes; native failure availability depends on backend and operation.
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 

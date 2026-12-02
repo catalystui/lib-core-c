@@ -19,21 +19,17 @@ The Object-Oriented Library represents the composite relationships defined by FR
 
 ## Usage Notes
 
-Objects own CATRLLIB map records and separately allocated nonzero member payloads (CATMMLIB managed heap). Members copy bytes, not referenced resources. Initialize unused, disjoint storage; do not shallow-copy owners. Release through the corresponding free operations. After successful free, reuse is allowed; after failure, retry free only. Synchronize externally.
+Objects own CATRLLIB map records and separately allocated nonzero member payloads through CATMMLIB's managed heap. Members copy bytes, not referenced resources. Initialize unused, disjoint storage; do not shallow-copy owners. Use the corresponding free operations; successful free permits reuse, failed free permits only retry. Synchronize externally.
 
-Each object has one nonzero key width; comparison is bytewise. Reserve before adding; duplicates are no-ops. Do not mutate map fields directly. Fields borrow stored keys, not lookup buffers. Reacquire borrowed members and fields after removal, clear, resize, extension, or free attempts that may relocate or release storage.
+Objects use one nonzero key width with bytewise comparison. Reserve before insertion; duplicate keys are no-ops. Do not modify map fields. Fields borrow stored keys, not lookup buffers. Reacquire borrowed members and fields after removal, clear, resize, extension, or free attempts that may relocate or release storage.
 
-Do not independently free borrowed members or modify ownership or size fields. `catoo_member_resize` changes the extent of a live standalone or borrowed member without changing its key. The descriptor and resolved Field remain live, but reacquire payload pointers after successful resize.
+Do not independently free borrowed members or modify ownership/size fields. `catoo_member_resize` changes standalone or borrowed payload extent without changing the key or invalidating the member descriptor or resolved Field. Reacquire payload pointers after successful resize.
 
-Methods store native `CATOOLIB_METHOD` pointer bytes; properties store `CATOOLIB_PROPERTY` bytes. Callers establish callable types and callback contracts; no runtime type metadata is added. Callback results preserve status/detail under CATOOLIB context/operation codes, except interface validation remaps invalid-argument details and dispatch rejects out-of-range callback argument indices as invalid state. Receiver index zero maps to the public Field argument. Callbacks may invalidate resolved fields by mutating their object.
+Methods store native `CATOOLIB_METHOD` pointer bytes; properties store `CATOOLIB_PROPERTY` bytes. Callers define callable types and contracts; no runtime type metadata is added. Callback results retain status/detail under CATOOLIB context/operation codes, except interface invalid-argument remapping and dispatch rejection of out-of-range callback indices as invalid state. Receiver index zero maps to the public Field argument. Callbacks may invalidate fields by mutating their object.
 
-Structures have fixed keys by API contract, not compiler enforcement. Classes store default member bytes and create independent instances; embedded references remain shared. Extension copies disjoint layouts. Cloning and extension copy keys contiguously and publish members after allocating and copying their independent payloads.
+Structures fix keys by API contract, not compiler enforcement. Classes store default member bytes and create independent instances with shared embedded references. Clone and extension copy keys contiguously and allocate/copy independent payloads before publishing members. Extensions require disjoint layouts; reserve total slots with `catoo_object_expand(&class_->object, capacity)` before repeated extensions. Sufficient capacity is preserved. No nominal inheritance, class identity tracking, or automatic lifecycle callbacks.
 
-Reserve total slots with `catoo_object_expand(&class_->object, capacity)` before repeated extensions; sufficient capacity is preserved. Conflicting keys are unsupported. No nominal inheritance, class identity tracking, or automatic lifecycle callbacks are implied.
-
-Interfaces require a subset of object keys. Empty interfaces accept every object; nonempty ones require matching key widths and a callable validator. The rule must not mutate either object and must write a Catalyst Boolean on SUCCESS.
-
-Validation visits requirements in stored order, resolving matching layouts directly or searching by key. Non-SUCCESS stops without writing the validity output.
+Interfaces require a subset of object keys; empty interfaces accept every object, others require matching key widths and a callable validator. The rule must not mutate either object and must write a Catalyst Boolean on SUCCESS. Validation visits requirements in stored order, resolving matching layouts directly or searching by key. Non-SUCCESS stops without writing validity.
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 

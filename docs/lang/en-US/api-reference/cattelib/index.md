@@ -18,11 +18,11 @@ Provides encoding, decoding, length, and conversion operations for ASCII, Window
 
 ## Usage Notes
 
-Single-codepoint encoders and decoders treat U+0000 as data. They neither append a separate terminator nor skip a byte order mark (BOM). Input and output storage, including distinct output arguments, must not overlap.
+Single-codepoint operations treat U+0000 as data without adding a terminator or skipping a byte order mark (BOM). Inputs, output buffers, and distinct output arguments must not overlap.
 
-Conversions write a zero code-unit terminator on success or warning; no destination BOM is added. On failure a written prefix may remain unterminated. There is no rollback or produced-length output. A zero supplied capacity is rejected before writing.
+Conversions terminate output on success or warning without adding a BOM. Failure may leave an unterminated prefix; there is no rollback or produced-length output. Zero capacity is rejected before writing.
 
-UTF-8 and UTF-16LE source strings skip only an initial BOM (EF BB BF or code-unit value 0xFEFF). UTF-16LE buffers hold aligned code-unit values, not necessarily serialized bytes; explicitly load and store external data low byte first. Malformed terminated input needs no padding after the terminator.
+UTF-8 and UTF-16LE strings skip only an initial BOM (EF BB BF or code-unit value 0xFEFF). UTF-16LE buffers contain aligned code-unit values, not necessarily serialized bytes; load and store external data low byte first. Malformed terminated input requires no padding after the terminator.
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 

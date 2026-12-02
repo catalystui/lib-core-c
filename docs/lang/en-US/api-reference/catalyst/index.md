@@ -21,9 +21,9 @@ Provides the foundational numeric types, text representations, and operation res
 
 ## Usage Notes
 
-The `CATALYST_SUPPORTS_*` macros indicate which optional representations are available; use the corresponding `#if` guards. `NINT` and `NUINT` retain the target's pointer width.
+Use `#if CATALYST_SUPPORTS_*` to guard optional representations. `NINT` and `NUINT` retain pointer width.
 
-The status predicates classify status levels, including reserved values, rather than individual named status codes. C predicates are comparison-expression macros; C++ predicates return `catalyst::BOOL`.
+Status predicates classify levels, including reserved codes, not individual named codes. C uses comparison-expression macros; C++ returns `catalyst::BOOL`.
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
