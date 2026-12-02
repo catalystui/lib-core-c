@@ -132,6 +132,12 @@ static void increment(POINTERW arguments) {
     ++((TEST_STATE*) arguments)->executed;
 }
 
+static void nested_increment(POINTERW arguments) {
+    TEST_STATE* state = (TEST_STATE*) arguments;
+    ++state->executed;
+    state->outcome = dispatcher_submit(state->dispatcher, (POINTERX) increment, state, TRUE, 0);
+}
+
 static void worker(POINTERW arguments) {
     TEST_STATE* state = (TEST_STATE*) arguments;
     THREAD current;
@@ -366,6 +372,39 @@ static BOOL test_cancel(int* failed, PROCESS* process, POINTER (*rule)(const SET
     return TRUE;
 }
 
+/* Submit on a separate thread and join before inspecting queued state.
+ * The associated thread deliberately does not poll until this returns. */
+struct REMOTE_SUBMISSION {
+    DISPATCHER* dispatcher;
+    POINTERX operation;
+    POINTERW arguments;
+    RESULT outcome;
+};
+
+static void submit_remote_entry(POINTERW arguments) {
+    REMOTE_SUBMISSION* submission = (REMOTE_SUBMISSION*) arguments;
+    submission->outcome = dispatcher_submit(submission->dispatcher, submission->operation, submission->arguments, FALSE, 0);
+}
+
+static BOOL submit_remote(int* failed, PROCESS* process, DISPATCHER* dispatcher, POINTERX operation, POINTERW arguments, STATUS_CODE status = STATUS_CODE_SUCCESS, OPERATION_CODE code = 0x05) {
+    REMOTE_SUBMISSION submission;
+    submission.dispatcher = dispatcher;
+    submission.operation = operation;
+    submission.arguments = arguments;
+    THREAD thread;
+    if (!check(failed, status_code_is_success(thread_create(&thread, process, (POINTERX) submit_remote_entry, &submission).status), "create remote submitter")) {
+        thread_free(&thread);
+        return FALSE;
+    }
+    if (!check(failed, status_code_is_success(thread_start(&thread).status), "start remote submitter")) {
+        thread_free(&thread);
+        return FALSE;
+    }
+    if (!check(failed, status_code_is_success(thread_wait(&thread).status), "join remote submitter")) return FALSE;
+    check(failed, matches(submission.outcome, status, 0x0B, code), "remote submission outcome");
+    return check(failed, status_code_is_success(thread_free(&thread).status), "free remote submitter");
+}
+
 /* A separate submitting thread attempts synchronous zero-timeout work
  * while the associated thread deliberately does not poll. */
 struct WRAP_CANCEL {
@@ -401,10 +440,10 @@ static BOOL test_wrapped_cancel(int* failed, PROCESS* process) {
         items[i].value = (BYTE) (i + (BYTE) 1);
     }
     for (BYTE i = 0; i < (BYTE) 2; ++i) {
-        check(failed, status_code_is_success(dispatcher_submit(&dispatcher, (POINTERX) append_value, &items[i], FALSE, 0).status), "fill FIFO");
+        if (!submit_remote(failed, process, &dispatcher, (POINTERX) append_value, &items[i])) return FALSE;
     }
     check(failed, status_code_is_success(dispatcher_poll(&dispatcher).status), "advance FIFO head");
-    check(failed, status_code_is_success(dispatcher_submit(&dispatcher, (POINTERX) append_value, &items[2], FALSE, 0).status), "enqueue behind advanced head");
+    if (!submit_remote(failed, process, &dispatcher, (POINTERX) append_value, &items[2])) return FALSE;
     WRAP_CANCEL cancellation;
     cancellation.dispatcher = &dispatcher;
     cancellation.argument = &items[0];
@@ -421,7 +460,7 @@ static BOOL test_wrapped_cancel(int* failed, PROCESS* process) {
     check(failed, status_code_is_success(dispatcher_poll(&dispatcher).status), "poll retained third member");
     check(failed, state.length == 3 && state.values[0] == 1 && state.values[1] == 2 && state.values[2] == 3, "wrapped cancellation preserves FIFO order");
     for (BYTE i = 0; i < (BYTE) 3; ++i) {
-        check(failed, status_code_is_success(dispatcher_submit(&dispatcher, (POINTERX) append_value, &items[i], FALSE, 0).status), "refill FIFO before close");
+        if (!submit_remote(failed, process, &dispatcher, (POINTERX) append_value, &items[i])) return FALSE;
     }
     check(failed, status_code_is_success(dispatcher_close(&dispatcher).status), "close wrapped FIFO");
     check(failed, dispatcher_count(&dispatcher) == 0 && state.length == 3, "close cancels all pending FIFO callbacks without executing them");
@@ -520,7 +559,7 @@ static BOOL test_invalid_rule(int* failed, PROCESS* process) {
     if (check(failed, status_code_is_success(dispatcher_create(&dispatcher, &current, reject_selection, 2).status), "create invalid rule dispatcher")) {
         TEST_STATE state;
         state.executed = 0;
-        check(failed, status_code_is_success(dispatcher_submit(&dispatcher, (POINTERX) increment, &state, FALSE, 0).status), "submit work to custom rule");
+        if (!submit_remote(failed, process, &dispatcher, (POINTERX) increment, &state)) return FALSE;
         check(failed, matches(dispatcher_poll(&dispatcher), STATUS_CODE_ERROR_INVALID_STATE, 0x0E, 0x05), "reject nonmember rule result");
         check(failed, dispatcher_count(&dispatcher) == 1 && state.executed == 0, "rejected rule preserves pending work");
         check(failed, status_code_is_success(dispatcher_close(&dispatcher).status) && state.executed == 0, "close cancels unselected work");
@@ -564,19 +603,19 @@ static void record_dispatch_work(POINTERW arguments) {
     else log->valid = FALSE;
 }
 
-static void test_dispatcher_events(int* failed, PROCESS* process, POINTER (*rule)(const SET*)) {
+static BOOL test_dispatcher_events(int* failed, PROCESS* process, POINTER (*rule)(const SET*)) {
     std::printf("\nDispatcher events (%s)\n", rule == 0 ? "FIFO" : "custom");
     THREAD current;
     if (!check(failed, status_code_is_success(thread_current(&current, process).status), "capture event thread")) {
         thread_free(&current);
-        return;
+        return TRUE;
     }
     DISPATCHER dispatcher;
     if (!check(failed, status_code_is_success(dispatcher_create(&dispatcher, &current, rule, 2).status),
             "create event dispatcher")) {
         dispatcher_free(&dispatcher);
         thread_free(&current);
-        return;
+        return TRUE;
     }
     DISPATCH_EVENT_LOG log;
     log.dispatcher = &dispatcher;
@@ -595,29 +634,31 @@ static void test_dispatcher_events(int* failed, PROCESS* process, POINTER (*rule
             dispatcher_close(&dispatcher);
             dispatcher_free(&dispatcher);
             thread_free(&current);
-            return;
+            return TRUE;
         }
     }
     check(failed, dispatcher_poll(&dispatcher).status == STATUS_CODE_SUCCESS_NOOP, "empty poll has no events");
-    check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, TRUE, 0).status ==
-        STATUS_CODE_ERROR_INVALID_STATE, "rejected awaited submission has no events");
-    check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0).status ==
-        STATUS_CODE_SUCCESS, "accepted submission event");
+    check(failed, matches(dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, TRUE, 0),
+        STATUS_CODE_SUCCESS, 0x0B, 0x02), "direct awaited submission");
+    check(failed, matches(cattr_dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0),
+        STATUS_CODE_SUCCESS, 0x0B, 0x02), "direct asynchronous submission");
+    check(failed, log.length == 2 && log.values[0] == 6 && log.values[1] == 6 &&
+        dispatcher_count(&dispatcher) == 0, "direct submissions bypass events and pending work");
+    if (!submit_remote(failed, process, &dispatcher, (POINTERX) record_dispatch_work, &log)) return FALSE;
     if (rule == 0) {
         check(failed, dispatcher_poll(&dispatcher).status == STATUS_CODE_SUCCESS, "execute one event work item");
-        check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0).status ==
-            STATUS_CODE_SUCCESS, "accept additional work");
+        if (!submit_remote(failed, process, &dispatcher, (POINTERX) record_dispatch_work, &log)) return FALSE;
     } else {
         check(failed, dispatcher_poll(&dispatcher).status == STATUS_CODE_ERROR_INVALID_STATE, "failed selection has no execution events");
     }
-    check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0).status ==
-        STATUS_CODE_SUCCESS, "accept final work");
-    check(failed, dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, 0).status ==
-        STATUS_CODE_ERROR_TIMEOUT, "full admission has no events");
+    if (!submit_remote(failed, process, &dispatcher, (POINTERX) record_dispatch_work, &log)) return FALSE;
+    if (!submit_remote(failed, process, &dispatcher, (POINTERX) record_dispatch_work, &log, STATUS_CODE_ERROR_TIMEOUT, 0x03)) return FALSE;
+    check(failed, matches(dispatcher_submit(&dispatcher, (POINTERX) record_dispatch_work, &log, FALSE, CATALYST_NUINT_MAX),
+        STATUS_CODE_SUCCESS, 0x0B, 0x02) && dispatcher_count(&dispatcher) == 2, "direct execution bypasses full pool and selection rule");
     check(failed, dispatcher_close(&dispatcher).status == STATUS_CODE_SUCCESS, "close cancels two work items");
     check(failed, dispatcher_close(&dispatcher).status == STATUS_CODE_SUCCESS_NOOP, "repeat close has no events");
-    const BYTE fifo[] = { 1, 2, 6, 3, 1, 1, 4, 4, 5 };
-    const BYTE custom[] = { 1, 1, 4, 4, 5 };
+    const BYTE fifo[] = { 6, 6, 1, 2, 6, 3, 1, 1, 6, 4, 4, 5 };
+    const BYTE custom[] = { 6, 6, 1, 1, 6, 4, 4, 5 };
     const BYTE* expected = rule == 0 ? fifo : custom;
     BYTE length = rule == 0 ? (BYTE) sizeof(fifo) : (BYTE) sizeof(custom);
     BOOL valid = log.valid && log.length == length ? TRUE : FALSE;
@@ -631,6 +672,7 @@ static void test_dispatcher_events(int* failed, PROCESS* process, POINTER (*rule
             events[i]->subscribers.capacity == 0, "dispatcher event released");
     }
     check(failed, status_code_is_success(thread_free(&current).status), "free event thread");
+    return TRUE;
 }
 
 int main() {
@@ -670,7 +712,7 @@ int main() {
     }
 
     /* A captured current thread can wait and poll without starting a worker.
-     * Exercise a real finite timeout, empty polling, and queued self-submission. */
+     * Exercise a real finite timeout, empty polling, and direct self-submission. */
     {
         THREAD current;
         result = thread_current(&current, &process);
@@ -681,20 +723,20 @@ int main() {
                 check(&failed, matches(dispatcher_wait(&local, 10), STATUS_CODE_ERROR_TIMEOUT, 0x0D, 0x02), "finite monotonic wait");
                 check(&failed, matches(dispatcher_poll(&local), STATUS_CODE_SUCCESS_NOOP, 0x0E, 0x04), "empty poll");
                 TEST_STATE local_state;
+                local_state.dispatcher = &local;
                 local_state.executed = 0;
                 check(&failed, matches(dispatcher_submit(&local, (POINTERX) increment, &local_state, TRUE, 0),
-                    STATUS_CODE_ERROR_INVALID_STATE, 0x0B, 0x02), "same-thread awaited submission rejected");
-                check(&failed, matches(dispatcher_submit(&local, (POINTERX) increment, &local_state, FALSE, CATALYST_NUINT_MAX),
-                    STATUS_CODE_SUCCESS, 0x0B, 0x05), "same-thread asynchronous submission");
-                check(&failed, matches(dispatcher_submit(&local, (POINTERX) increment, &local_state, FALSE, 0),
-                    STATUS_CODE_SUCCESS, 0x0B, 0x05), "second same-thread submission");
-                check(&failed, matches(dispatcher_submit(&local, (POINTERX) increment, &local_state, FALSE, CATALYST_NUINT_MAX),
-                    STATUS_CODE_ERROR_TIMEOUT, 0x0B, 0x03), "same-thread full admission never blocks");
-                check(&failed, dispatcher_count(&local) == 2 && local_state.executed == 0, "self-submissions remain pending");
-                check(&failed, matches(dispatcher_poll(&local), STATUS_CODE_SUCCESS, 0x0E, 0x06), "poll first self-submission");
-                check(&failed, matches(dispatcher_poll(&local), STATUS_CODE_SUCCESS, 0x0E, 0x06) &&
-                    local_state.executed == 2, "poll second self-submission");
+                    STATUS_CODE_SUCCESS, 0x0B, 0x02) && local_state.executed == 1, "same-thread awaited submission executes immediately");
+                check(&failed, matches(cattr_dispatcher_submit(&local, (POINTERX) increment, &local_state, FALSE, CATALYST_NUINT_MAX),
+                    STATUS_CODE_SUCCESS, 0x0B, 0x02) && local_state.executed == 2, "same-thread asynchronous submission executes immediately");
+                check(&failed, matches(dispatcher_submit(&local, (POINTERX) nested_increment, &local_state, FALSE, 0),
+                    STATUS_CODE_SUCCESS, 0x0B, 0x02) && matches(local_state.outcome, STATUS_CODE_SUCCESS, 0x0B, 0x02) &&
+                    local_state.executed == 4, "nested direct execution");
+                check(&failed, dispatcher_count(&local) == 0, "direct execution leaves no pending work");
+                check(&failed, matches(dispatcher_poll(&local), STATUS_CODE_SUCCESS_NOOP, 0x0E, 0x04), "poll after direct execution");
                 check(&failed, status_code_is_success(dispatcher_close(&local).status), "close local dispatcher");
+                check(&failed, matches(dispatcher_submit(&local, (POINTERX) increment, &local_state, TRUE, 0),
+                    STATUS_CODE_ERROR_INVALID_STATE, 0x0B, 0x01) && local_state.executed == 4, "closed dispatcher rejects direct execution");
             }
             check(&failed, status_code_is_success(dispatcher_free(&local).status), "release local dispatcher");
         }
@@ -760,8 +802,8 @@ int main() {
     check(&failed, matches(dispatcher_free(&dispatcher), STATUS_CODE_SUCCESS, 0x10, 0x08), "release dispatcher");
     check(&failed, matches(thread_free(&thread), STATUS_CODE_SUCCESS, 0x09, 0x05), "release thread");
 
-    test_dispatcher_events(&failed, &process, 0);
-    test_dispatcher_events(&failed, &process, reject_selection);
+    if (!test_dispatcher_events(&failed, &process, 0)) return 1;
+    if (!test_dispatcher_events(&failed, &process, reject_selection)) return 1;
     if (!test_order(&failed, &process, 0)) return 1;
     if (!test_order(&failed, &process, select_last)) return 1;
     if (!test_cancel(&failed, &process, 0)) return 1;

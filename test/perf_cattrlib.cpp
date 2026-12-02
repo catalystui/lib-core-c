@@ -363,12 +363,10 @@ struct Native {
             monitor_unlock(&d->monitor);
             return STATUS_CODE_ERROR_INVALID_STATE;
         }
-        if ((wait || timeout != 0) && native_is_current(d->thread)) {
-            if (wait) {
-                monitor_unlock(&d->monitor);
-                return STATUS_CODE_ERROR_INVALID_STATE;
-            }
-            timeout = 0;
+        if (native_is_current(d->thread)) {
+            monitor_unlock(&d->monitor);
+            entry(args);
+            return STATUS_CODE_SUCCESS;
         }
         while (d->occupied == d->capacity && !d->closed) {
             if (timeout == 0) {
@@ -620,11 +618,36 @@ template<class API> static void producer_entry(POINTERW arguments) {
     }
 }
 
+/* Shared benchmark-only handoff: fill the entire priority batch before
+ * allowing selection, and wait for its drain before reusing arguments. */
+template<class API> struct PriorityWorker {
+    typename API::Dispatcher* dispatcher;
+    NativeMonitor gate;
+    NUINT capacity;
+    unsigned long calls;
+    Flag ready;
+};
+
+template<class API> static void priority_worker_entry(POINTERW args) {
+    PriorityWorker<API>* worker = (PriorityWorker<API>*) args;
+    for (unsigned long i = 0; i < worker->calls; ++i) {
+        monitor_lock(&worker->gate);
+        while (!worker->ready) monitor_wait(&worker->gate);
+        monitor_unlock(&worker->gate);
+        for (NUINT j = 0; j < worker->capacity; ++j)
+            expect(API::dispatcher_poll(worker->dispatcher), STATUS_CODE_SUCCESS);
+        monitor_lock(&worker->gate);
+        worker->ready = FALSE;
+        monitor_notify(&worker->gate);
+        monitor_unlock(&worker->gate);
+    }
+}
+
 enum Kind {
     EVENT_LIFECYCLE, EVENT_GROW, EVENT_REUSE, EVENT_REMOVE_FIRST, EVENT_MISS, EVENT_INVOKE,
     PROCESS_CAPTURE, PROCESS_EQUAL, THREAD_CAPTURE, THREAD_EQUAL, THREAD_LIFECYCLE,
-    DISPATCHER_LIFECYCLE, COUNT_EMPTY, WAIT_EMPTY, POLL_EMPTY, INLINE_SUBMIT,
-    PENDING_TIMEOUT, FULL_ADMISSION, SYNC_ROUNDTRIP, BATCH_FIFO, LOCAL_BATCH, PRIORITY_BATCH, CONTENTION, CLOSE_JOIN
+    DISPATCHER_LIFECYCLE, COUNT_EMPTY, WAIT_EMPTY, POLL_EMPTY, INLINE_SUBMIT, INLINE_AWAIT,
+    PENDING_TIMEOUT, FULL_ADMISSION, SYNC_ROUNDTRIP, BATCH_FIFO, DIRECT_BATCH, PRIORITY_BATCH, CONTENTION, CLOSE_JOIN
 };
 
 struct Benchmark {
@@ -658,16 +681,17 @@ static const Benchmark benchmarks[] = {
     { "dispatcher count (empty)", COUNT_EMPTY, 1, 1, 8388608UL },
     { "dispatcher wait (zero timeout)", WAIT_EMPTY, 1, 1, 8388608UL },
     { "dispatcher poll (empty)", POLL_EMPTY, 1, 1, 8388608UL },
-    { "dispatcher submit/poll (same thread)", INLINE_SUBMIT, 1, 1, 8388608UL },
+    { "dispatcher submit (same thread)", INLINE_SUBMIT, 1, 1, 8388608UL },
+    { "dispatcher awaited (same thread)", INLINE_AWAIT, 1, 1, 8388608UL },
     { "dispatcher submit (pending timeout)", PENDING_TIMEOUT, 1, 1, 1048576UL },
     { "dispatcher submit (full, zero wait)", FULL_ADMISSION, 1, 1, 1048576UL },
     { "dispatcher synchronous round trip", SYNC_ROUNDTRIP, 1, 1, 4096UL },
     { "dispatcher FIFO batch (8)", BATCH_FIFO, 8, 8, 4096UL },
     { "dispatcher FIFO batch (32)", BATCH_FIFO, 32, 32, 4096UL },
     { "dispatcher FIFO batch (128)", BATCH_FIFO, 128, 128, 1024UL },
-    { "local FIFO batch (8)", LOCAL_BATCH, 8, 8, 32768UL },
-    { "local FIFO batch (32)", LOCAL_BATCH, 32, 32, 8192UL },
-    { "local FIFO batch (128)", LOCAL_BATCH, 128, 128, 2048UL },
+    { "direct submission batch (8)", DIRECT_BATCH, 8, 8, 32768UL },
+    { "direct submission batch (32)", DIRECT_BATCH, 32, 32, 8192UL },
+    { "direct submission batch (128)", DIRECT_BATCH, 128, 128, 2048UL },
     { "priority batch (32)", PRIORITY_BATCH, 32, 32, 4096UL },
     { "priority batch (128)", PRIORITY_BATCH, 128, 128, 1024UL },
     { "4 producers / capacity 2", CONTENTION, 2, 4, 4096UL },
@@ -804,8 +828,15 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
         }
         if (b->kind == THREAD_LIFECYCLE) require(count_matches(&value, calls), "thread callback output");
     } else if (b->kind == PRIORITY_BATCH) {
-        expect(API::thread_current(&thread, &process), STATUS_CODE_SUCCESS);
+        PriorityWorker<API> worker;
+        worker.dispatcher = &dispatcher;
+        worker.capacity = b->capacity;
+        worker.calls = calls;
+        worker.ready = FALSE;
+        monitor_init(&worker.gate);
+        expect(API::thread_create(&thread, &process, priority_worker_entry<API>, &worker), STATUS_CODE_SUCCESS);
         expect(API::dispatcher_create(&dispatcher, &thread, b->capacity, TRUE), STATUS_CODE_SUCCESS);
+        expect(API::thread_start(&thread), STATUS_CODE_SUCCESS);
         PriorityArgument arguments[native_max_capacity];
         NUINT next = 0;
         for (NUINT i = 0; i < b->capacity; ++i) {
@@ -818,12 +849,19 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
             for (NUINT j = 0; j < b->capacity; ++j) {
                 expect(API::dispatcher_submit(&dispatcher, verify_priority, &arguments[j], FALSE, 0), STATUS_CODE_SUCCESS);
             }
-            for (NUINT j = 0; j < b->capacity; ++j) expect(API::dispatcher_poll(&dispatcher), STATUS_CODE_SUCCESS);
+            require(API::dispatcher_count(&dispatcher) == b->capacity, "complete priority batch pending");
+            monitor_lock(&worker.gate);
+            worker.ready = TRUE;
+            monitor_notify(&worker.gate);
+            while (worker.ready) monitor_wait(&worker.gate);
+            monitor_unlock(&worker.gate);
             require(next == 0, "all priority work completed");
         }
         end = now_seconds();
         require(API::dispatcher_count(&dispatcher) == 0, "priority pending count");
         expect(API::dispatcher_close(&dispatcher), STATUS_CODE_SUCCESS);
+        expect(API::thread_wait(&thread), STATUS_CODE_SUCCESS);
+        monitor_free(&worker.gate);
         expect(API::dispatcher_free(&dispatcher), STATUS_CODE_SUCCESS);
         expect(API::thread_free(&thread), STATUS_CODE_SUCCESS);
     } else if (b->kind == CONTENTION) {
@@ -916,13 +954,13 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
                     break;
                 case INLINE_SUBMIT:
                     expect(API::dispatcher_submit(&dispatcher, increment, &value, FALSE, 0), STATUS_CODE_SUCCESS);
-                    expect(API::dispatcher_poll(&dispatcher), STATUS_CODE_SUCCESS);
                     break;
-                case LOCAL_BATCH:
+                case INLINE_AWAIT:
+                    expect(API::dispatcher_submit(&dispatcher, increment, &value, TRUE, CATALYST_NUINT_MAX), STATUS_CODE_SUCCESS);
+                    break;
+                case DIRECT_BATCH:
                     for (NUINT j = 0; j < b->operations; ++j)
                         expect(API::dispatcher_submit(&dispatcher, increment, &value, FALSE, 0), STATUS_CODE_SUCCESS);
-                    for (NUINT j = 0; j < b->operations; ++j)
-                        expect(API::dispatcher_poll(&dispatcher), STATUS_CODE_SUCCESS);
                     break;
                 case PENDING_TIMEOUT:
                     expect(API::dispatcher_submit(&dispatcher, increment, &value, TRUE, 0), STATUS_CODE_ERROR_TIMEOUT);
@@ -956,7 +994,7 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
             expect(API::dispatcher_free(&dispatcher), STATUS_CODE_SUCCESS);
         }
         expect(API::thread_free(&thread), STATUS_CODE_SUCCESS);
-        if (remote || b->kind == INLINE_SUBMIT || b->kind == LOCAL_BATCH) {
+        if (remote || b->kind == INLINE_SUBMIT || b->kind == INLINE_AWAIT || b->kind == DIRECT_BATCH) {
             require(count_matches(&value, calls * (unsigned long) b->operations), "dispatcher callback output");
         } else {
             require(count_matches(&value, 0), "cancelled or absent callback");
@@ -1001,8 +1039,8 @@ int main() {
     std::printf("Native caller-owned handles and fixed FIFO storage; Catalyst owns its bookkeeping.\n");
     std::printf("Cross-thread rows include scheduling and completion; batch rows divide by completed invocations.\n");
     std::printf("Four-producer rows include producer startup/join and mixed async/awaited work.\n");
-    std::printf("Local FIFO rows isolate enqueue/drain bookkeeping without cross-thread scheduling.\n");
-    std::printf("Priority rows measure enqueue and selection/drain on one thread, checking descending priority.\n");
+    std::printf("Direct submission rows time immediate callbacks without pending storage or polling.\n");
+    std::printf("Priority rows include cross-thread handoff, full-batch selection/drain, and descending-priority verification.\n");
     std::printf("Equality rows include an identical indirect call to prevent invariant-call elimination.\n");
     std::printf("Lifecycle rows report the named group, not individual calls. Close/join includes clock overhead.\n");
     std::printf("Zero-timeout rows measure nonblocking outcomes, not timer accuracy.\n");

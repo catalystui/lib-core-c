@@ -25,7 +25,7 @@ Standalone Events own an ordered Array of subscribers and borrow subscriber cont
 
 Initialize unused storage; do not shallow-copy owning records, change fields, or free their allocations separately. Processes must outlive borrowing Threads, and Threads must outlive borrowing Dispatchers. Preserve executable and argument lifetimes; serialize lifecycle changes against external use. Initialized dispatchers synchronize submission, counting, waiting, polling, and closing internally.
 
-A dispatcher does not start, join, or service its thread; the associated thread calls wait and poll. Close admission before service ends if callers may submit or wait. Closing is not quiescence: all access must cease before free. Callbacks must return normally; cancellation by native APIs, forced termination, and cyclic awaited dependencies are outside the contract.
+A dispatcher does not start, join, or service its thread; the associated thread calls wait and poll for queued work. Submissions from that thread execute directly, without queue selection. Close admission before service ends if callers may submit or wait. Closing is not quiescence: all access must cease before free. Callbacks must return normally; cancellation by native APIs, forced termination, and cyclic awaited dependencies are outside the contract.
 
 Pending invocations are distinct even when executable references and arguments match. Invocation records are reserved in a Pool. FIFO membership uses a Queue only; custom selection uses a Set only. The public count operation works in both modes. A custom rule receives live references while holding the monitor and must not modify pending storage or reenter the dispatcher.
 
@@ -193,7 +193,7 @@ typedef struct CATTRLIB_DISPATCHER {
 - `closed`: Invoked by the closing thread once, after close cancels pending work.  
 - `state`: Owned opaque monitor, Pool and FIFO bookkeeping.
 
-The dispatcher owns five Events. Change subscriptions only while dispatcher operations and callbacks are quiescent; never invoke or free these events separately. Subscribers receive their context and the dispatcher, not a work-item reference.
+Direct same-thread submissions bypass these five dispatcher Events; the Events describe queued work and closure. The dispatcher owns five Events. Change subscriptions only while dispatcher operations and callbacks are quiescent; never invoke or free these events separately. Subscribers receive their context and the dispatcher, not a work-item reference.
 
 Handlers run synchronously outside the monitor. They may query the dispatcher but must return normally without waiting on its progress. Concurrent delivery has no cross-thread ordering guarantee; synchronize shared contexts. Close notifications follow cancellation of removed work.
 
@@ -555,7 +555,7 @@ Release a captured, unstarted, joined or failed thread. Started threads must be 
 CATALYST_RESULT cattr_dispatcher_create(CATTRLIB_DISPATCHER* dispatcher, CATTRLIB_THREAD* thread, CATMMLIB_POINTER (*rule)(const CATRLLIB_SET*), CATALYST_NUINT capacity);
 ```
 
-Establish a dispatcher without starting its thread. The Pool reserves `capacity` records; pending, running and completed-but-not-reclaimed awaited records consume capacity. FIFO allocates only a Queue; custom selection allocates only a Set. Submission requires no further allocation. Failure permits only free, including partially initialized storage.
+Establish a dispatcher without starting its thread. The Pool reserves `capacity` records; pending, running and completed-but-not-reclaimed awaited records consume capacity. FIFO allocates only a Queue; custom selection allocates only a Set. Queued submission requires no further allocation; direct submission does not consume a reserved record. Failure permits only free, including partially initialized storage.
 
 A custom rule receives a nonempty Set of opaque invocation references under the monitor on the associated thread. Only the first `cardinality` slots are live; use `size` as byte stride and copy the stored `CATMMLIB_POINTERW` bytes into a pointer variable. Return one member reference, not the address of its storage slot. Inspect candidates with `cattr_dispatcher_inspect`. Do not modify the collection, retain references beyond the rule, reenter or block on the dispatcher.
 
