@@ -509,12 +509,12 @@ static BOOL measure(Step step, void* state, unsigned long calls, double* ticks) 
 }
 
 static BOOL calibrate(Step step, void* state, unsigned long* calls, double target) {
-    const unsigned long maximum = 1048576UL;
+    const unsigned long maximum = 67108864UL;
     *calls = 1;
     for (;;) {
         double ticks = 0;
         if (!measure(step, state, *calls, &ticks)) return FALSE;
-        if (ticks >= target || *calls == maximum) return TRUE;
+        if (ticks >= target * 2.0 || *calls == maximum) return TRUE;
         *calls *= 2;
     }
 }
@@ -718,7 +718,7 @@ int main() {
     std::printf("CATCVLIB Performance (Release recommended)\n");
     std::printf("Native C reference is the baseline; real conversions use C strtod/sprintf.\n");
     std::printf("Fixtures and full output/status verification are untimed. Both paths include output storage, status consumption and indirect dispatch.\n");
-    std::printf("Median of three paired samples; %lu clock ticks/second. Independent call counts target 10 ms per sample.\n", (unsigned long) CLOCKS_PER_SEC);
+    std::printf("Median of three paired samples; %lu clock ticks/second. Independent call counts calibrate to 20 ms for a 10 ms minimum sample.\n", (unsigned long) CLOCKS_PER_SEC);
     std::printf("Positive difference means Catalyst is slower. Review begins at +20%%; short samples are excluded from classification.\n\n");
     std::printf("  %-24s %-14s %12s %12s %11s %9s %9s  %s\n", "Method", "Case", "Native C ns", "Catalyst ns", "Difference", "C calls", "CAT calls", "Assessment");
     Summary summary = { 0, 0, 0, 0, 0, 0, 0 };

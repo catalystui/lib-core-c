@@ -540,11 +540,25 @@ CATALYST_RESULT catcv_base64_to_bytes(CATALYST_UTF8 utf8, CATALYST_BYTE* bytes, 
     }
     if (count > capacity) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x22, 0x02, 0);
     cursor = utf8;
-    while (*cursor != cv_nul) {
-        BYTE amount = cv_base64_group(&cursor, &a, &b, &c, &d);
+    NUINT remaining = count;
+    while (remaining >= (NUINT) 3) {
+        a = cv_base64_digit(*cursor++);
+        b = cv_base64_digit(*cursor++);
+        c = cv_base64_digit(*cursor++);
+        d = cv_base64_digit(*cursor++);
         *bytes++ = (BYTE) ((BYTE) (a << 2) | (BYTE) (b >> 4));
-        if (amount >= 2) *bytes++ = (BYTE) ((BYTE) ((b & (BYTE) 15) << 4) | (BYTE) (c >> 2));
-        if (amount == 3) *bytes++ = (BYTE) ((BYTE) ((c & (BYTE) 3) << 6) | d);
+        *bytes++ = (BYTE) ((BYTE) ((b & (BYTE) 15) << 4) | (BYTE) (c >> 2));
+        *bytes++ = (BYTE) ((BYTE) ((c & (BYTE) 3) << 6) | d);
+        remaining = (NUINT) (remaining - (NUINT) 3);
+    }
+    if (remaining != 0) {
+        a = cv_base64_digit(*cursor++);
+        b = cv_base64_digit(*cursor++);
+        *bytes++ = (BYTE) ((BYTE) (a << 2) | (BYTE) (b >> 4));
+        if (remaining == (NUINT) 2) {
+            c = cv_base64_digit(*cursor);
+            *bytes++ = (BYTE) ((BYTE) ((b & (BYTE) 15) << 4) | (BYTE) (c >> 2));
+        }
     }
     *produced = count;
     return RESULT(STATUS_CODE_SUCCESS, 0x22, 0x03, 0);
@@ -804,10 +818,98 @@ static void cv_decimal_trim(CV_DECIMAL<Capacity>* decimal) {
     }
 }
 
+#if (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT) && TARGET_SIZEOF_VOID_P > 1
+#if CATALYST_SUPPORTS_64BIT
+typedef ULONG CV_WIDE;
+static const BYTE cv_binary_limb_bits = 32;
+static const BYTE cv_decimal_chunk_digits = 9;
+static const CV_WIDE cv_decimal_base = (CV_WIDE) 1000000000;
+static const BYTE cv_power2_step = 32;
+static const BYTE cv_power5_step = 13;
+static const CV_WIDE cv_power5_factor = (CV_WIDE) 1220703125;
+#else
+typedef UINT CV_WIDE;
+static const BYTE cv_binary_limb_bits = 16;
+static const BYTE cv_decimal_chunk_digits = 4;
+static const CV_WIDE cv_decimal_base = (CV_WIDE) 10000;
+static const BYTE cv_power2_step = 18;
+static const BYTE cv_power5_step = 8;
+static const CV_WIDE cv_power5_factor = (CV_WIDE) 390625;
+#endif
+static const CV_WIDE cv_binary_base = (CV_WIDE) ((CV_WIDE) 1 << cv_binary_limb_bits);
+static const CV_WIDE cv_binary_mask = (CV_WIDE) (cv_binary_base - (CV_WIDE) 1);
+
+/* The decimal radix and each multiplier bound the intermediate product to CV_WIDE. */
+static void cv_chunk_multiply(CV_WIDE* chunks, NUINT* length, CV_WIDE multiplier, CV_WIDE carry) {
+    for (NUINT i = 0; i < *length; ++i) {
+        CV_WIDE product = (CV_WIDE) (chunks[i] * multiplier + carry);
+        chunks[i] = (CV_WIDE) (product % cv_decimal_base);
+        carry = (CV_WIDE) (product / cv_decimal_base);
+    }
+    while (carry != 0) {
+        chunks[(*length)++] = (CV_WIDE) (carry % cv_decimal_base);
+        carry = (CV_WIDE) (carry / cv_decimal_base);
+    }
+}
+
+#endif
+
 /* A midpoint above x is (2m + 1) times 2 to the power e-1, including the overflow boundary. */
 template<NUINT Capacity>
 static void cv_exact_decimal(const BYTE* bits, const CV_REAL_SPEC* spec, BOOL midpoint, CV_DECIMAL<Capacity>* decimal) {
     NUINT exponent = cv_exponent(bits, spec);
+#if (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT) && TARGET_SIZEOF_VOID_P > 1
+    CV_WIDE chunks[(Capacity + cv_decimal_chunk_digits - 1) / cv_decimal_chunk_digits];
+    NUINT length = 1;
+    chunks[0] = exponent != 0 ? (CV_WIDE) 1 : (CV_WIDE) 0;
+    BYTE bit = spec->fraction;
+    while (bit != 0) {
+        --bit;
+        cv_chunk_multiply(chunks, &length, (CV_WIDE) 2, (CV_WIDE) cv_bit(bits, bit));
+    }
+    if (midpoint) cv_chunk_multiply(chunks, &length, (CV_WIDE) 2, (CV_WIDE) 1);
+    if (length == 1 && chunks[0] == 0) {
+        decimal->length = 1;
+        decimal->digits[0] = 0;
+        decimal->point = 1;
+        return;
+    }
+    NUINT bias = (NUINT) (spec->bias + (NUINT) spec->fraction);
+    if (midpoint) ++bias;
+    if (exponent == 0) exponent = 1;
+    NUINT scale = 0;
+    if (exponent >= bias) {
+        NUINT shift = (NUINT) (exponent - bias);
+        while (shift >= (NUINT) cv_power2_step) {
+            cv_chunk_multiply(chunks, &length, (CV_WIDE) ((CV_WIDE) 1 << cv_power2_step), 0);
+            shift = (NUINT) (shift - (NUINT) cv_power2_step);
+        }
+        if (shift != 0) cv_chunk_multiply(chunks, &length, (CV_WIDE) ((CV_WIDE) 1 << shift), 0);
+    } else {
+        scale = (NUINT) (bias - exponent);
+        NUINT shift = scale;
+        while (shift >= (NUINT) cv_power5_step) {
+            cv_chunk_multiply(chunks, &length, cv_power5_factor, 0);
+            shift = (NUINT) (shift - (NUINT) cv_power5_step);
+        }
+        CV_WIDE factor = 1;
+        while (shift != 0) {
+            factor = (CV_WIDE) (factor * (CV_WIDE) 5);
+            --shift;
+        }
+        if (factor != 1) cv_chunk_multiply(chunks, &length, factor, 0);
+    }
+    decimal->length = 0;
+    for (NUINT i = 0; i < length; ++i) {
+        CV_WIDE value = chunks[i];
+        BYTE digits = cv_decimal_chunk_digits;
+        do {
+            decimal->digits[decimal->length++] = (BYTE) (value % (CV_WIDE) 10);
+            value = (CV_WIDE) (value / (CV_WIDE) 10);
+            --digits;
+        } while ((NUINT) (i + (NUINT) 1) < length ? digits != 0 : value != 0);
+    }
+#else
     decimal->length = 1;
     decimal->digits[0] = exponent != 0 ? (BYTE) 1 : (BYTE) 0;
     BYTE bit = spec->fraction;
@@ -843,6 +945,7 @@ static void cv_exact_decimal(const BYTE* bits, const CV_REAL_SPEC* spec, BOOL mi
         }
         if (shift != 0) cv_decimal_multiply(decimal, 5, 0);
     }
+#endif
     decimal->point = decimal->length >= scale ? (NINT) (decimal->length - scale) : (NINT) -(NINT) (scale - decimal->length);
     cv_decimal_trim(decimal);
 }
@@ -962,7 +1065,204 @@ static BOOL cv_bounded_real(const CV_REAL_INPUT* input, const CV_REAL_SPEC* spec
 #endif
 }
 
-/* Select the largest finite encoding not exceeding the input, then compare its exact midpoint. */
+#if (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT) && TARGET_SIZEOF_VOID_P > 1
+
+/* Half-width binary limbs leave room for multiplication and carry in the same Catalyst type. */
+template<NUINT Capacity>
+struct CV_BINARY {
+    CV_WIDE limbs[Capacity];
+    NUINT length;
+};
+
+template<NUINT Capacity>
+static void cv_binary_multiply(CV_BINARY<Capacity>* value, CV_WIDE multiplier, CV_WIDE carry) {
+    for (NUINT i = 0; i < value->length; ++i) {
+        CV_WIDE product = (CV_WIDE) (value->limbs[i] * multiplier + carry);
+        value->limbs[i] = (CV_WIDE) (product & cv_binary_mask);
+        carry = (CV_WIDE) (product >> cv_binary_limb_bits);
+    }
+    if (carry != 0) value->limbs[value->length++] = carry;
+}
+
+template<NUINT Capacity>
+static SBYTE cv_binary_compare(const CV_BINARY<Capacity>* a, const CV_BINARY<Capacity>* b) {
+    if (a->length != b->length) return a->length < b->length ? (SBYTE) -1 : (SBYTE) 1;
+    NUINT i = a->length;
+    while (i != 0) {
+        --i;
+        if (a->limbs[i] != b->limbs[i]) return a->limbs[i] < b->limbs[i] ? (SBYTE) -1 : (SBYTE) 1;
+    }
+    return 0;
+}
+
+template<NUINT Capacity>
+static void cv_binary_trim(CV_BINARY<Capacity>* value) {
+    while (value->length > (NUINT) 1 && value->limbs[(NUINT) (value->length - (NUINT) 1)] == 0) --value->length;
+}
+
+template<NUINT Capacity>
+static void cv_binary_subtract(CV_BINARY<Capacity>* a, const CV_BINARY<Capacity>* b) {
+    CV_WIDE borrow = 0;
+    for (NUINT i = 0; i < a->length; ++i) {
+        CV_WIDE subtrahend = (CV_WIDE) ((i < b->length ? b->limbs[i] : (CV_WIDE) 0) + borrow);
+        CV_WIDE limb = a->limbs[i];
+        borrow = limb < subtrahend ? (CV_WIDE) 1 : (CV_WIDE) 0;
+        a->limbs[i] = (CV_WIDE) ((limb + (borrow != 0 ? cv_binary_base : (CV_WIDE) 0)) - subtrahend);
+    }
+    cv_binary_trim(a);
+}
+
+template<NUINT Capacity>
+static void cv_binary_half(CV_BINARY<Capacity>* value) {
+    CV_WIDE carry = 0;
+    NUINT i = value->length;
+    while (i != 0) {
+        --i;
+        CV_WIDE limb = value->limbs[i];
+        value->limbs[i] = (CV_WIDE) ((limb >> 1) | (carry << (cv_binary_limb_bits - 1)));
+        carry = (CV_WIDE) (limb & (CV_WIDE) 1);
+    }
+    cv_binary_trim(value);
+}
+
+template<NUINT Capacity>
+static NUINT cv_binary_width(const CV_BINARY<Capacity>* value) {
+    NUINT width = (NUINT) ((value->length - (NUINT) 1) * (NUINT) cv_binary_limb_bits);
+    CV_WIDE top = value->limbs[(NUINT) (value->length - (NUINT) 1)];
+    while (top != 0) {
+        top = (CV_WIDE) (top >> 1);
+        ++width;
+    }
+    return width;
+}
+
+template<NUINT Capacity>
+static void cv_binary_shift(CV_BINARY<Capacity>* value, NUINT shift) {
+    NUINT whole = (NUINT) (shift / (NUINT) cv_binary_limb_bits);
+    BYTE partial = (BYTE) (shift % (NUINT) cv_binary_limb_bits);
+    if (whole != 0) {
+        NUINT i = value->length;
+        while (i != 0) {
+            --i;
+            value->limbs[(NUINT) (i + whole)] = value->limbs[i];
+        }
+        for (NUINT j = 0; j < whole; ++j) value->limbs[j] = 0;
+        value->length = (NUINT) (value->length + whole);
+    }
+    if (partial != 0) cv_binary_multiply(value, (CV_WIDE) ((CV_WIDE) 1 << partial), 0);
+}
+
+template<NUINT Capacity>
+static void cv_binary_scale(CV_BINARY<Capacity>* value, NUINT power) {
+    while (power >= (NUINT) cv_decimal_chunk_digits) {
+        cv_binary_multiply(value, cv_decimal_base, 0);
+        power = (NUINT) (power - (NUINT) cv_decimal_chunk_digits);
+    }
+    CV_WIDE factor = 1;
+    while (power != 0) {
+        factor = (CV_WIDE) (factor * (CV_WIDE) 10);
+        --power;
+    }
+    if (factor != 1) cv_binary_multiply(value, factor, 0);
+}
+
+/* Every finite rounding midpoint fits DecimalCapacity significant decimal digits.
+ * A discarded nonzero tail therefore changes a midpoint tie, but cannot cross a distinct midpoint.
+ * Four binary bits per decimal digit bound either rational operand; normalization needs one extra bit.
+ */
+template<NUINT DecimalCapacity>
+static void cv_direct_real(const CV_REAL_INPUT* input, const CV_REAL_SPEC* spec, BYTE* bits) {
+    const NUINT limb_capacity = (NUINT) ((DecimalCapacity == (NUINT) 114 ? 856 : 4680) / cv_binary_limb_bits + 2);
+    CV_BINARY<limb_capacity> numerator;
+    CV_BINARY<limb_capacity> denominator;
+    numerator.length = 1;
+    numerator.limbs[0] = 0;
+    denominator.length = 1;
+    denominator.limbs[0] = 1;
+    NUINT count = 0;
+    NUINT significant = 0;
+    BOOL sticky = FALSE;
+    UTF8 last = input->first;
+    for (UTF8 cursor = input->first; cursor != input->end; ++cursor) {
+        if (*cursor == cv_dot) continue;
+        if (count < DecimalCapacity) {
+            ++count;
+            if (*cursor != cv_zero) {
+                significant = count;
+                last = cursor;
+            }
+        } else if (*cursor != cv_zero) {
+            sticky = TRUE;
+        }
+    }
+    UTF8 cursor = input->first;
+    for (;;) {
+        if (*cursor != cv_dot) cv_binary_multiply(&numerator, (CV_WIDE) 10, (CV_WIDE) cv_digit(*cursor));
+        if (cursor == last) break;
+        ++cursor;
+    }
+    NINT power = (NINT) (input->point - (NINT) significant);
+    if (power >= 0) cv_binary_scale(&numerator, (NUINT) power);
+    else cv_binary_scale(&denominator, (NUINT) -power);
+    NUINT numerator_width = cv_binary_width(&numerator);
+    NUINT denominator_width = cv_binary_width(&denominator);
+    NINT exponent;
+    if (cv_binary_compare(&numerator, &denominator) >= 0) {
+        NUINT shift = (NUINT) (numerator_width - denominator_width);
+        cv_binary_shift(&denominator, shift);
+        exponent = (NINT) shift;
+        if (cv_binary_compare(&numerator, &denominator) < 0) {
+            cv_binary_half(&denominator);
+            --exponent;
+        }
+    } else {
+        NUINT shift = (NUINT) (denominator_width - numerator_width);
+        cv_binary_shift(&numerator, shift);
+        exponent = (NINT) -(NINT) shift;
+        if (cv_binary_compare(&numerator, &denominator) < 0) {
+            cv_binary_multiply(&numerator, (CV_WIDE) 2, 0);
+            --exponent;
+        }
+    }
+    cv_binary_subtract(&numerator, &denominator);
+    if (exponent > (NINT) spec->bias) {
+        for (BYTE i = 0; i < spec->exponent; ++i) cv_set_bit(bits, (BYTE) (spec->fraction + i), 1);
+        return;
+    }
+    NINT minimum = (NINT) ((NINT) 1 - (NINT) spec->bias);
+    BYTE bit = spec->fraction;
+    if (exponent >= minimum) {
+        NUINT biased = (NUINT) (exponent + (NINT) spec->bias);
+        for (BYTE i = 0; i < spec->exponent; ++i) {
+            cv_set_bit(bits, (BYTE) (spec->fraction + i), (BYTE) (biased & (NUINT) 1));
+            biased = (NUINT) (biased >> 1);
+        }
+    } else {
+        NINT shift = (NINT) (minimum - exponent);
+        if (shift > (NINT) ((NINT) spec->fraction + (NINT) 1)) return;
+        if (shift == (NINT) ((NINT) spec->fraction + (NINT) 1)) {
+            if (numerator.length != (NUINT) 1 || numerator.limbs[0] != 0 || sticky) cv_set_bit(bits, 0, 1);
+            return;
+        }
+        bit = (BYTE) (spec->fraction - (BYTE) shift);
+        cv_set_bit(bits, bit, 1);
+    }
+    while (bit != 0) {
+        --bit;
+        cv_binary_multiply(&numerator, (CV_WIDE) 2, 0);
+        if (cv_binary_compare(&numerator, &denominator) >= 0) {
+            cv_binary_subtract(&numerator, &denominator);
+            cv_set_bit(bits, bit, 1);
+        }
+    }
+    cv_binary_multiply(&numerator, (CV_WIDE) 2, 0);
+    SBYTE midpoint = cv_binary_compare(&numerator, &denominator);
+    if (midpoint > 0 || (midpoint == 0 && (sticky || (bits[0] & (BYTE) 1) != 0))) cv_increment_bits(bits, spec->bytes);
+}
+
+#endif
+
+/* Select the exact nearest finite encoding, with midpoint ties rounded to even. */
 template<NUINT Capacity>
 static STATUS_CODE cv_parse_real_bits(UTF8 utf8, const CV_REAL_SPEC* spec, BYTE* bits) {
     CV_REAL_INPUT input;
@@ -974,8 +1274,11 @@ static STATUS_CODE cv_parse_real_bits(UTF8 utf8, const CV_REAL_SPEC* spec, BYTE*
         for (BYTE i = spec->fraction; i < sign; ++i) cv_set_bit(bits, i, 1);
         if (input.special == cv_real_nan) cv_set_bit(bits, (BYTE) (spec->fraction - 1), 1);
     } else if (input.first != 0 && !cv_bounded_real(&input, spec, bits)) {
-        CV_DECIMAL<Capacity> decimal;
         NUINT maximum = cv_max_exponent(spec);
+#if (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT) && TARGET_SIZEOF_VOID_P > 1
+        cv_direct_real<Capacity>(&input, spec, bits);
+#else
+        CV_DECIMAL<Capacity> decimal;
         BYTE bit = sign;
         while (bit != 0) {
             --bit;
@@ -990,6 +1293,7 @@ static STATUS_CODE cv_parse_real_bits(UTF8 utf8, const CV_REAL_SPEC* spec, BYTE*
         cv_exact_decimal(bits, spec, TRUE, &decimal);
         SBYTE midpoint = cv_compare_input(&input, &decimal);
         if (midpoint > 0 || (midpoint == 0 && (bits[0] & (BYTE) 1) != 0)) cv_increment_bits(bits, spec->bytes);
+#endif
         NUINT exponent = cv_exponent(bits, spec);
         if (exponent == maximum || (exponent == 0 && !cv_fraction_nonzero(bits, spec))) return STATUS_CODE_ERROR;
     }
