@@ -2,6 +2,12 @@
 
 Reference documentation for the public APIs of CatalystUI Core.
 
+## Contents
+
+- [Modules](#modules)
+
+## Modules
+
 | Module | Description |
 | --- | --- |
 | [CATALYST](catalyst/index.md) | Foundational numeric types, text representations, and operation results. |

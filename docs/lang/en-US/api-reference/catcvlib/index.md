@@ -9,6 +9,18 @@ Provides deterministic conversions between Catalyst numeric values, byte sequenc
 **Dependencies:** [CATALYST](../catalyst/index.md), [CATMMLIB](../catmmlib/index.md) (floating-point representation copying)  
 **Specification:** [FDEFSPEC Revision 1](https://catalystui.org/specifications/languages/fdefspec/)
 
+## Contents
+
+- [Usage Notes](#usage-notes)
+- [Macro Summary](#macro-summary)
+- [Type Summary](#type-summary)
+- [Constant Summary](#constant-summary)
+- [Function Summary](#function-summary)
+- [Macro Details](#macro-details)
+- [Type Details](#type-details)
+- [Constant Details](#constant-details)
+- [Function Details](#function-details)
+
 ## Usage Notes
 
 Readable UTF-8 inputs must be valid, non-null, and accessible through their zero terminator. The grammar uses explicit UTF-8 code units; no leading BOM, whitespace, grouping separators, or locale-specific symbols are accepted. Inputs, output buffers, and output arguments must not overlap. Writable pointers must be valid even when capacity is zero. Text capacities count code units including termination; binary capacities count bytes. On failure, output values, output buffers, and produced counts remain unchanged. No heap allocation occurs.

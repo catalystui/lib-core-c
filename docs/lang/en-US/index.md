@@ -31,6 +31,16 @@ Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmeti
 > [!NOTE]
 > Core is in beta development (1.0.0-beta.5). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
 
+## Contents
+
+- [Libraries](#libraries)
+- [Getting Started](#getting-started)
+  - [Consuming Core](#consuming-core)
+    - [Source dependency](#source-dependency)
+    - [Installed dependency](#installed-dependency)
+- [AI-Assisted Development](#ai-assisted-development)
+- [License](#license)
+
 ## Libraries
 
 <div style="display:flex;flex-wrap:wrap;gap:0.85rem;margin:0.8rem 0 1rem;">

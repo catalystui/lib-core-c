@@ -9,6 +9,14 @@ Provides native and managed-heap zero-filled memory allocation, resizing and rel
 **Dependencies:** [CATALYST](../catalyst/index.md)  
 **Specification:** [FRELSPEC Revision 2.1](https://catalystui.org/specifications/languages/frelspec/)
 
+## Contents
+
+- [Usage Notes](#usage-notes)
+- [Summary](#summary)
+- [Macros](#macros)
+- [Types](#types)
+- [Functions](#functions)
+
 ## Usage Notes
 
 Allocation extents use `CATALYST_NUINT`. Allocations have native fundamental alignment, not extended alignment; private metadata may reduce the maximum payload.

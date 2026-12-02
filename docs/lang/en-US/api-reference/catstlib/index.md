@@ -8,6 +8,16 @@ Provides explicitly owned, mutable UTF-8 strings with managed collection storage
 **Library:** `catst`  
 **Dependencies:** [CATALYST](../catalyst/index.md), [CATTELIB](../cattelib/index.md), [CATMMLIB](../catmmlib/index.md), [CATRLLIB](../catrllib/index.md)
 
+## Contents
+
+- [Usage Notes](#usage-notes)
+- [Macro Summary](#macro-summary)
+- [Type Summary](#type-summary)
+- [Function Summary](#function-summary)
+- [Macros](#macros)
+- [Types](#types)
+- [Functions](#functions)
+
 ## Usage Notes
 
 Strings own an opaque descriptor and, when needed, a managed Array of UTF-8 bytes. Initially empty strings borrow a static terminator. Positive reservation or nonempty text allocates backing storage; growth reserves the exact required extent. Heap metadata may limit payload size.

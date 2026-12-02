@@ -9,6 +9,12 @@ The Object-Oriented Library represents the composite relationships defined by FR
 **Dependencies:** [CATALYST](../catalyst/index.md), [CATMMLIB](../catmmlib/index.md), [CATRLLIB](../catrllib/index.md)  
 **Specification:** [FRELSPEC Revision 2.1](https://catalystui.org/specifications/languages/frelspec/)
 
+## Contents
+
+- [Usage Notes](#usage-notes)
+- [Summary](#summary)
+- [API Reference](#api-reference)
+
 ## Usage Notes
 
 Objects own CATRLLIB map records and separately allocated nonzero member payloads (CATMMLIB managed heap). Members copy bytes, not referenced resources. Initialize unused, disjoint storage; do not shallow-copy owners. Release through the corresponding free operations. After successful free, reuse is allowed; after failure, retry free only. Synchronize externally.

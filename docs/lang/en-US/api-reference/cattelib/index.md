@@ -9,6 +9,14 @@ Provides encoding, decoding, length, and conversion operations for ASCII, Window
 **Dependencies:** [CATALYST](../catalyst/index.md)  
 **Specification:** [FDEFSPEC Revision 1](https://catalystui.org/specifications/languages/fdefspec/)
 
+## Contents
+
+- [Usage Notes](#usage-notes)
+- [Macro Summary](#macro-summary)
+- [Function Summary](#function-summary)
+- [Macro Details](#macro-details)
+- [Function Details](#function-details)
+
 ## Usage Notes
 
 Single-codepoint encoders and decoders treat U+0000 as data. They neither append a separate terminator nor skip a byte order mark (BOM). Input and output storage, including distinct output arguments, must not overlap.
