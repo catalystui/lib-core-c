@@ -65,7 +65,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [cattr_thread_equals](#cattr_thread_equals) | Compare thread identities. |
 | [cattr_thread_free](#cattr_thread_free) | Release thread state. |
 | [cattr_dispatcher_create](#cattr_dispatcher_create) | Establish bounded dispatch storage. |
-| [cattr_dispatcher_submit](#cattr_dispatcher_submit) | Submit an independent invocation. |
+| [cattr_dispatcher_submit](#cattr_dispatcher_submit) | Execute directly or submit an independent invocation. |
 | [cattr_dispatcher_inspect](#cattr_dispatcher_inspect) | Inspect a live rule candidate. |
 | [cattr_dispatcher_count](#cattr_dispatcher_count) | Count pending invocations. |
 | [cattr_dispatcher_wait](#cattr_dispatcher_wait) | Wait for work availability. |
@@ -613,17 +613,19 @@ A custom rule receives a nonempty Set of opaque invocation references under the 
 CATALYST_RESULT cattr_dispatcher_submit(CATTRLIB_DISPATCHER* dispatcher, CATTRLIB_POINTERX operation, CATMMLIB_POINTERW arguments, CATALYST_BOOL wait, CATALYST_NUINT timeout);
 ```
 
-Submit one independent invocation; identical operation/argument pairs remain separate. Asynchronous success means admission, not execution. Awaited success means normal completion. An awaited invocation still pending when the wait fails is removed; once running, the call waits for normal completion even if the original timeout expires or a native wait fails. Close cancels pending work, not running callbacks.
+On the associated thread, invoke immediately with the monitor released, regardless of `wait`, `timeout`, or available Pool capacity. Direct execution does not enter pending storage, consult the dispatch rule, or raise dispatcher lifecycle events for that invocation. Nested direct execution is permitted. Success means the callback returned normally. A closed dispatcher or invalid associated thread rejects submission before direct execution.
 
-Timeout covers admission and the pending interval, excluding monitor acquisition and execution after an awaited callback starts. Synchronous submitted handlers may extend the call; initial admission handlers precede the timed native wait. Executed handlers finish before awaited completion is published. Readiness after reacquiring the monitor wins a race with expiry. On the associated thread, awaited submission is invalid and asynchronous admission is nonblocking. Avoid cyclic awaited dependencies. Preserve asynchronously borrowed arguments through execution or cancellation; an awaited return ends the borrow. A native failure after execution starts does not imply that the callback did not execute.
+From another thread, submit one independent invocation; identical operation/argument pairs remain separate. Asynchronous success means admission, not execution. Awaited success means normal completion. An awaited invocation still pending when the wait fails is removed; once running, the call waits for normal completion even if the original timeout expires or a native wait fails. Close cancels pending work, not running callbacks, including direct invocations admitted before closure.
+
+Timeout covers admission and the pending interval, excluding monitor acquisition and execution after an awaited callback starts. Synchronous submitted handlers may extend the call; initial admission handlers precede the timed native wait. Executed handlers finish before awaited completion is published. Readiness after reacquiring the monitor wins a race with expiry. Avoid cyclic awaited dependencies. Preserve asynchronously borrowed arguments through execution or cancellation; an awaited or direct return ends the borrow. A native failure after execution starts does not imply that the callback did not execute.
 
 **Parameters:**
 
 - `dispatcher`: Successfully created Dispatcher, not being freed.  
 - `operation`: Non-null executable reference to `void (CATMMLIB_POINTERW)` returning normally.  
 - `arguments`: Borrowed pointer passed unchanged; may be null if accepted by callback.  
-- `wait`: `CATALYST_TRUE` awaits completion; `CATALYST_FALSE` returns after admission.  
-- `timeout`: Milliseconds; zero polls, `CATALYST_NUINT_MAX` waits indefinitely.
+- `wait`: From another thread, `CATALYST_TRUE` awaits completion; `CATALYST_FALSE` returns after admission. Ignored for direct execution.  
+- `timeout`: Milliseconds; zero polls, `CATALYST_NUINT_MAX` waits indefinitely. Ignored for direct execution.
 
 **C++ equivalent:** `catalyst::dispatcher_submit`.
 
@@ -634,7 +636,7 @@ Timeout covers admission and the pending interval, excluding monitor acquisition
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
 | `0x820B0100` | `ERROR_INVALID_STATE`: Dispatcher already closed | Validate admission | — |
-| `0x820B0200` | `ERROR_INVALID_STATE`: Awaited submission from associated thread | Validate dependency | — |
+| `0x000B0200` | `SUCCESS` | Complete direct execution on associated thread | — |
 | `0x820B0300` | `ERROR_INVALID_STATE`: Native state or operation failure | Wait for admission | — |
 | `0x840B0300` | `ERROR_ACCESS_DENIED`: Native operation denied | Wait for admission | — |
 | `0x860B0300` | `ERROR_SYSTEM_NOT_SUPPORTED`: Native operation unsupported | Wait for admission | — |

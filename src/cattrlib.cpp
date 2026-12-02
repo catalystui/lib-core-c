@@ -384,14 +384,11 @@ CATALYST_RESULT cattr_dispatcher_submit(DISPATCHER* dispatcher, POINTERX operati
         cattr_platform_monitor_unlock(dispatcher->state);
         return RESULT(STATUS_CODE_ERROR_INVALID_STATE, 0x0B, 0x0A, 0);
     }
-    /* An asynchronous submission with a free slot cannot block. Only a
-     * potentially blocking call needs the associated thread identity. */
-    if ((wait || (timeout != 0 && state->pool.cardinality == state->pool.capacity)) && cattr_thread_is_current(dispatcher->thread)) {
-        if (wait) {
-            cattr_platform_monitor_unlock(dispatcher->state);
-            return RESULT(STATUS_CODE_ERROR_INVALID_STATE, 0x0B, 0x02, 0);
-        }
-        timeout = 0;
+    /* Work already on the associated thread needs no dispatch selection. */
+    if (cattr_thread_is_current(dispatcher->thread)) {
+        cattr_platform_monitor_unlock(dispatcher->state);
+        ((void (*)(POINTERW)) operation)(arguments);
+        return RESULT(STATUS_CODE_SUCCESS, 0x0B, 0x02, 0);
     }
     /* Without a submitted handler, the monitor stays locked from admission
      * through a zero-timeout cancellation. Nobody can observe a pending slot.

@@ -125,7 +125,7 @@ inline RESULT dispatcher_create(DISPATCHER* dispatcher, THREAD* thread, POINTER 
     return ::cattr_dispatcher_create(dispatcher, thread, rule, capacity);
 }
 
-/** Submit work. Awaited submission requires another thread; timeout is in milliseconds. Keep arguments live through execution or cancellation. */
+/** Execute immediately on the associated thread or submit work from another thread, optionally awaiting completion with a timeout in milliseconds. */
 inline RESULT dispatcher_submit(
     DISPATCHER* dispatcher,
     POINTERX operation,

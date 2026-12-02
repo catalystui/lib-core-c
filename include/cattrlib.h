@@ -162,7 +162,7 @@ CATTRLIB_API CATALYST_RESULT cattr_dispatcher_create(
     CATALYST_NUINT capacity
 );
 
-/** Submit work. Awaited submission requires another thread; timeout is in milliseconds. Keep arguments live through execution or cancellation. */
+/** Execute immediately on the associated thread or submit work from another thread, optionally awaiting completion with a timeout in milliseconds. */
 CATTRLIB_API CATALYST_RESULT cattr_dispatcher_submit(
     CATTRLIB_DISPATCHER* dispatcher,
     CATTRLIB_POINTERX operation,
