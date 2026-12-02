@@ -129,7 +129,7 @@ cmake --build --preset aclang17-darwin24.6-arm64-release
 
 Already cloned? Run `git submodule update --init --recursive` to initialize the shared build infrastructure. Presets depend on the installed toolchain and do not guarantee runtime support.
 
-The [compile workflow](https://github.com/catalystui/lib-core-c/actions/workflows/compile.yml) checks C90/C++98 on x86, C99/C++11 on x64, optional-width text encoding fallbacks, and portable-module AVR cross-compilation. Cross-compilation does not establish hardware execution.
+The [compile workflow](https://github.com/catalystui/lib-core-c/actions/workflows/compile.yml) checks C90/C++98 on x86 and C99/C++11 on x64 with GCC on Linux, and runs the CATTELIB, CATRLLIB, CATOOLIB, and CATTRLIB contract tests. It also verifies optional-width text encoding fallbacks and cross-compiles CATTELIB, CATRLLIB, and CATOOLIB for AVR. Cross-compilation does not establish hardware execution.
 
 ### Consuming Core
 
@@ -140,6 +140,7 @@ Core provides the same namespaced CMake targets when built from source or instal
 | CATALYST (headers only) | `Catalyst::catalyst` | `Catalyst::catalyst` |
 | CATTELIB | `Catalyst::catte_static` | `Catalyst::catte_shared` |
 | CATMMLIB | `Catalyst::catmm_static` | `Catalyst::catmm_shared` |
+| CATCVLIB | `Catalyst::catcv_static` | `Catalyst::catcv_shared` |
 | CATRLLIB | `Catalyst::catrl_static` | `Catalyst::catrl_shared` |
 | CATSTLIB | `Catalyst::catst_static` | `Catalyst::catst_shared` |
 | CATTRLIB (where implemented) | `Catalyst::cattr_static` | `Catalyst::cattr_shared` |
@@ -173,7 +174,7 @@ A parent project can declare the revision first or set `FETCHCONTENT_SOURCE_DIR_
 
 Download target-specific packages from [GitHub Releases](https://github.com/catalystui/lib-core-c/releases). Each includes installed libraries, headers, CMake package files, and license notices. Published static archives contain native machine code, not IPO data; verification and performance executables are excluded.
 
-Maintainers can run the [Publish Release workflow](https://github.com/catalystui/lib-core-c/actions/workflows/release.yml) from `main` after updating version metadata. It builds and verifies configured release targets (including native Windows ARM64) before publishing a tag at the built commit.
+Maintainers can run the [Publish Release workflow](https://github.com/catalystui/lib-core-c/actions/workflows/release.yml) from `main` after updating version metadata. It builds configured release targets (including native Windows ARM64) and runs the CATTELIB, CATMMLIB, CATRLLIB, CATTRLIB, and CATOOLIB contract tests before publishing a tag at the built commit. CATCVLIB and CATSTLIB have standalone contract tests but are not currently run by the release workflow.
 
 After building Core, install into a dedicated prefix for the chosen target and configuration. For the Apple Silicon preset above:
 

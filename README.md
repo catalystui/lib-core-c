@@ -29,7 +29,7 @@ Codepoints use native 32-bit unsigned values when available, and UTF-16LE code u
 > [!NOTE]
 > Core is in beta development (1.0.0-beta.4). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
 
-The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 and C99/C++11 on x64 with GCC on Linux. It also verifies optional-width text encoding fallbacks and cross-compiles portable modules for 8-bit AVR targets. Cross-compilation does not establish runtime support on physical hardware.
+The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 and C99/C++11 on x64 with GCC on Linux, and runs the CATTELIB, CATRLLIB, CATOOLIB, and CATTRLIB contract tests. It also verifies optional-width text encoding fallbacks and cross-compiles CATTELIB, CATRLLIB, and CATOOLIB for 8-bit AVR targets. Cross-compilation does not establish runtime support on physical hardware.
 
 ## Libraries
 
@@ -62,7 +62,7 @@ Download a target-specific package from [GitHub Releases](https://github.com/cat
 | macOS | x64, ARM64 |
 | Linux | x86, x64, ARM64 |
 
-Packages include the public headers, generated target configuration, static and shared libraries, and CMake package files. Verification executables are run during release builds but are not included in distributed packages. Published static archives contain native machine code rather than compiler-specific IPO data.
+Packages include the public headers, generated target configuration, static and shared libraries, and CMake package files. Release builds run contract tests for CATTELIB, CATMMLIB, CATRLLIB, CATTRLIB, and CATOOLIB. CATCVLIB and CATSTLIB have standalone contract tests but are not currently run by the release workflow. Verification executables are not distributed. Published static archives contain native machine code rather than compiler-specific IPO data.
 
 ### Building from Source
 
