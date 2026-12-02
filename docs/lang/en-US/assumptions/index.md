@@ -115,7 +115,7 @@ Core supports optional interfaces that let consumers use wider numeric represent
 #endif
 ```
 
-On such a target, [`RESULT`](../api-reference/catalyst/index.md#result-members) can be constructed from, assigned from, or converted to `UINT` in `0xSSCCOODD` order. Its four fields and by-value C ABI remain unchanged. This permits efficient scalar operations without requiring them on targets lacking 32-bit support.
+On such a target, [`RESULT`](../api-reference/catalyst/index.md#result-members-1) can be constructed from, assigned from, or converted to `UINT` in `0xSSCCOODD` order. Its four fields and by-value C ABI remain unchanged. This permits efficient scalar operations without requiring them on targets lacking 32-bit support.
 
 ## Validation
 

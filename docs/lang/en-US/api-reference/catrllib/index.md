@@ -13,9 +13,9 @@ Provides Set, Map, Array, File, Stream, Queue, Stack, Pool, Registry, HashSet, a
 
 - [Usage Notes](#usage-notes)
 - [Summary](#summary)
-- [Macros](#macros)
-- [Types](#types)
-- [Functions](#functions)
+- [Macros](#macros-1)
+- [Types](#types-1)
+- [Functions](#functions-1)
 
 ## Usage Notes
 
@@ -37,6 +37,14 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ## Summary
 
+### Macros
+
+| Macro | Meaning |
+| --- | --- |
+| [CATRLLIB_API](#catrllib_api) | Native symbol export/import annotation. |
+
+### Types
+
 | Type | Meaning |
 | --- | --- |
 | [CATRLLIB_SET](#catrllib_set) | Finite, unordered collection of distinct elements. |
@@ -51,9 +59,9 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [CATRLLIB_HASHSET](#catrllib_hashset) | Finite, unordered collection of distinct elements indexed by hash. |
 | [CATRLLIB_HASHMAP](#catrllib_hashmap) | Finite collection of unique keys and their values, indexed by hash. |
 
-| Macro | Meaning |
-| --- | --- |
-| [CATRLLIB_API](#catrllib_api) | Native symbol export/import annotation. |
+### Functions
+
+#### Set
 
 | Function | Behavior |
 | --- | --- |
@@ -65,6 +73,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_set_expand](#catrl_set_expand) | Request an exact larger element capacity. |
 | [catrl_set_shrink](#catrl_set_shrink) | Halve capacity, retaining all members. |
 | [catrl_set_free](#catrl_set_free) | Release owned storage. |
+
+#### Map
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_map_init](#catrl_map_init) | Initialize an empty Map without allocation. |
 | [catrl_map_add](#catrl_map_add) | Copy a new key and value if the key is absent. |
 | [catrl_map_remove](#catrl_map_remove) | Remove a key and its value if present. |
@@ -75,6 +88,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_map_expand](#catrl_map_expand) | Request an exact larger pair capacity. |
 | [catrl_map_shrink](#catrl_map_shrink) | Halve capacity, retaining all pairs. |
 | [catrl_map_free](#catrl_map_free) | Release owned key/value storage. |
+
+#### Array
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_array_init](#catrl_array_init) | Initialize an empty Array without allocation. |
 | [catrl_array_add](#catrl_array_add) | Append an element copy. |
 | [catrl_array_insert](#catrl_array_insert) | Insert an element and shift the suffix right. |
@@ -86,12 +104,27 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_array_expand](#catrl_array_expand) | Request an exact larger element capacity. |
 | [catrl_array_shrink](#catrl_array_shrink) | Halve capacity, retaining elements and order. |
 | [catrl_array_free](#catrl_array_free) | Release owned storage. |
+
+#### File
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_file_init](#catrl_file_init) | Transfer metadata/data Array ownership into a File. |
 | [catrl_file_get](#catrl_file_get) | Invoke the resolver on the current File contents. |
 | [catrl_file_free](#catrl_file_free) | Release metadata and data Arrays. |
+
+#### Stream
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_stream_init](#catrl_stream_init) | Allocate managed state and chunk-lifetime bookkeeping. |
 | [catrl_stream_next](#catrl_stream_next) | Produce an exact-sized chunk into managed storage. |
 | [catrl_stream_free](#catrl_stream_free) | Release managed chunks, state, and bookkeeping. |
+
+#### Queue
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_queue_init](#catrl_queue_init) | Initialize an empty Queue without allocation; all fields except size become zero or null. |
 | [catrl_queue_enqueue](#catrl_queue_enqueue) | Copy an element to the logical end without allocation. |
 | [catrl_queue_dequeue](#catrl_queue_dequeue) | Remove and copy the oldest element without allocation; retain capacity. |
@@ -100,6 +133,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_queue_expand](#catrl_queue_expand) | Increase capacity to the exact requested slot count; smaller or equal requests are no-ops. |
 | [catrl_queue_shrink](#catrl_queue_shrink) | Reduce capacity to `max(length, capacity / 2)`, rounded down. |
 | [catrl_queue_free](#catrl_queue_free) | Release owned data and clear capacity and length, retaining element size for reuse. |
+
+#### Stack
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_stack_init](#catrl_stack_init) | Initialize an empty Stack without allocation; all fields except size become zero or null. |
 | [catrl_stack_push](#catrl_stack_push) | Copy an element to the top without allocation. |
 | [catrl_stack_pop](#catrl_stack_pop) | Remove and copy the most recently inserted element without allocation; retain capacity. |
@@ -108,6 +146,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_stack_expand](#catrl_stack_expand) | Increase capacity to the exact requested slot count; smaller or equal requests are no-ops. |
 | [catrl_stack_shrink](#catrl_stack_shrink) | Reduce capacity to `max(length, capacity / 2)`, rounded down. |
 | [catrl_stack_free](#catrl_stack_free) | Release owned data and clear capacity and length, retaining element size for reuse. |
+
+#### Pool
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_pool_init](#catrl_pool_init) | Initialize an empty Pool without allocation; all fields except size become zero or null. |
 | [catrl_pool_acquire](#catrl_pool_acquire) | Mark the lowest available slot occupied without allocation or initialization of its bytes. |
 | [catrl_pool_release](#catrl_pool_release) | Mark an occupied slot free without moving any other slot or erasing its bytes. |
@@ -117,6 +160,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_pool_expand](#catrl_pool_expand) | Increase capacity to the exact requested slot count; smaller or equal requests are no-ops. |
 | [catrl_pool_shrink](#catrl_pool_shrink) | Reduce capacity to the larger of half the current capacity (rounded down) and one past the highest occupied index (zero if empty). |
 | [catrl_pool_free](#catrl_pool_free) | Release data, then bitmap, retaining slot size for reuse. |
+
+#### Registry
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_registry_init](#catrl_registry_init) | Initialize unused Registry storage without allocation. |
 | [catrl_registry_register](#catrl_registry_register) | Copy an element into reserved storage and assign a new numeric identity. |
 | [catrl_registry_deregister](#catrl_registry_deregister) | Remove a registered identity and release its lookup page when empty. |
@@ -127,6 +175,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_registry_expand](#catrl_registry_expand) | Increase the number of reserved element slots. |
 | [catrl_registry_shrink](#catrl_registry_shrink) | Reduce unused element and page-directory storage without invalidating live identities. |
 | [catrl_registry_free](#catrl_registry_free) | Release owned Registry storage while retaining the element size and identity sequence. |
+
+#### HashSet
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_hashset_init](#catrl_hashset_init) | Initialize an empty HashSet without allocation. |
 | [catrl_hashset_add](#catrl_hashset_add) | Copy an element if absent using the hash index. |
 | [catrl_hashset_remove](#catrl_hashset_remove) | Remove a member if present. |
@@ -135,6 +188,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catrl_hashset_expand](#catrl_hashset_expand) | Request an exact larger element capacity. |
 | [catrl_hashset_shrink](#catrl_hashset_shrink) | Halve capacity, retaining all members. |
 | [catrl_hashset_free](#catrl_hashset_free) | Release owned element and bucket storage. |
+
+#### HashMap
+
+| Function | Behavior |
+| --- | --- |
 | [catrl_hashmap_init](#catrl_hashmap_init) | Initialize an empty HashMap without allocation. |
 | [catrl_hashmap_add](#catrl_hashmap_add) | Copy a new key and value if the key is absent using the hash index. |
 | [catrl_hashmap_remove](#catrl_hashmap_remove) | Remove a key and its value if present. |
@@ -464,7 +522,9 @@ Owns its key, value, and bucket storage. With at least 256 buckets, a single-byt
 
 ## Functions
 
-### catrl_set_init
+### Set
+
+#### catrl_set_init
 
 ```c
 void catrl_set_init(CATRLLIB_SET* set, CATALYST_NUINT size);
@@ -479,7 +539,7 @@ Initialize an empty Set without allocating memory. All fields except `size` beco
 
 **C++ equivalent:** `catalyst::set_init`.
 
-### catrl_set_add
+#### catrl_set_add
 
 ```c
 CATALYST_BOOL catrl_set_add(CATRLLIB_SET* set, CATMMLIB_POINTER element);
@@ -496,7 +556,7 @@ Copy an element into the Set if absent, increasing cardinality without allocatin
 
 **Returns:** `CATALYST_TRUE` if inserted; `CATALYST_FALSE` if already present, with no mutation. 
 
-### catrl_set_remove
+#### catrl_set_remove
 
 ```c
 CATALYST_BOOL catrl_set_remove(CATRLLIB_SET* set, CATMMLIB_POINTER element);
@@ -513,7 +573,7 @@ Remove a member and retain capacity. Move the last member into the vacated slot 
 
 **Returns:** `CATALYST_TRUE` if removed; `CATALYST_FALSE` if absent, leaving the Set unchanged.
 
-### catrl_set_contains
+#### catrl_set_contains
 
 ```c
 CATALYST_BOOL catrl_set_contains(const CATRLLIB_SET* set, CATMMLIB_POINTER element);
@@ -530,7 +590,7 @@ Determine membership by byte equality.
 
 **Returns:** `CATALYST_TRUE` if present; `CATALYST_FALSE` if absent.
 
-### catrl_set_clear
+#### catrl_set_clear
 
 ```c
 void catrl_set_clear(CATRLLIB_SET* set);
@@ -544,7 +604,7 @@ Set cardinality to zero without releasing storage or erasing its bytes.
 
 **C++ equivalent:** `catalyst::set_clear`.
 
-### catrl_set_expand
+#### catrl_set_expand
 
 ```c
 CATALYST_RESULT catrl_set_expand(CATRLLIB_SET* set, CATALYST_NUINT capacity);
@@ -578,7 +638,7 @@ Increase capacity to the requested element count, preserving all members. Smalle
 
 **See Also:** [catrl_set_shrink](#catrl_set_shrink), [catmm_heap_realloc](../catmmlib/index.md#catmm_heap_realloc)
 
-### catrl_set_shrink
+#### catrl_set_shrink
 
 ```c
 CATALYST_RESULT catrl_set_shrink(CATRLLIB_SET* set);
@@ -610,7 +670,7 @@ Reduce capacity to `max(cardinality, capacity / 2)`, rounded down. Preserve all 
 
 **See Also:** [catrl_set_expand](#catrl_set_expand), [catrl_set_free](#catrl_set_free)
 
-### catrl_set_free
+#### catrl_set_free
 
 ```c
 CATALYST_RESULT catrl_set_free(CATRLLIB_SET* set);
@@ -637,7 +697,9 @@ Release storage and clear `data`, cardinality, and capacity, retaining `size` fo
 
 **See Also:** [catmm_heap_free](../catmmlib/index.md#catmm_heap_free)
 
-### catrl_map_init
+### Map
+
+#### catrl_map_init
 
 ```c
 void catrl_map_init(CATRLLIB_MAP* map, CATALYST_NUINT ksize, CATALYST_NUINT vsize);
@@ -653,7 +715,7 @@ Initialize an empty Map without allocating memory. Both pointers, cardinality, a
 
 **C++ equivalent:** `catalyst::map_init`.
 
-### catrl_map_add
+#### catrl_map_add
 
 ```c
 CATALYST_BOOL catrl_map_add(CATRLLIB_MAP* map, CATMMLIB_POINTER key, CATMMLIB_POINTER value);
@@ -673,7 +735,7 @@ Copy a new key and value without allocating memory. An existing key retains its 
 
 **See Also:** [catrl_map_set](#catrl_map_set)
 
-### catrl_map_remove
+#### catrl_map_remove
 
 ```c
 CATALYST_BOOL catrl_map_remove(CATRLLIB_MAP* map, CATMMLIB_POINTER key);
@@ -690,7 +752,7 @@ Remove a key and its value, retaining capacity. Move the last pair into the vaca
 
 **Returns:** `CATALYST_TRUE` if removed; `CATALYST_FALSE` if absent, leaving the Map unchanged.
 
-### catrl_map_contains
+#### catrl_map_contains
 
 ```c
 CATALYST_BOOL catrl_map_contains(const CATRLLIB_MAP* map, CATMMLIB_POINTER key);
@@ -707,7 +769,7 @@ Determine key membership by byte equality.
 
 **Returns:** `CATALYST_TRUE` if the key exists; `CATALYST_FALSE` otherwise.
 
-### catrl_map_get
+#### catrl_map_get
 
 ```c
 CATMMLIB_POINTERW catrl_map_get(CATRLLIB_MAP* map, CATMMLIB_POINTER key);
@@ -724,7 +786,7 @@ Borrow the stored value associated with a key without copying or allocating. The
 
 **Returns:** A borrowed writable pointer to the stored value if found; null otherwise.
 
-### catrl_map_set
+#### catrl_map_set
 
 ```c
 CATALYST_BOOL catrl_map_set(CATRLLIB_MAP* map, CATMMLIB_POINTER key, CATMMLIB_POINTER value);
@@ -742,7 +804,7 @@ Replace the value of an existing key without changing cardinality, capacity, or 
 
 **Returns:** `CATALYST_TRUE` if replaced, including an identical value; `CATALYST_FALSE` if absent, leaving the Map unchanged.
 
-### catrl_map_clear
+#### catrl_map_clear
 
 ```c
 void catrl_map_clear(CATRLLIB_MAP* map);
@@ -756,7 +818,7 @@ Set cardinality to zero without releasing storage or erasing its bytes.
 
 **C++ equivalent:** `catalyst::map_clear`.
 
-### catrl_map_expand
+#### catrl_map_expand
 
 ```c
 CATALYST_RESULT catrl_map_expand(CATRLLIB_MAP* map, CATALYST_NUINT capacity);
@@ -800,7 +862,7 @@ If key resizing fails, the Map is unchanged. If value resizing fails, all pairs 
 
 **See Also:** [catrl_map_shrink](#catrl_map_shrink), [catmm_heap_realloc](../catmmlib/index.md#catmm_heap_realloc)
 
-### catrl_map_shrink
+#### catrl_map_shrink
 
 ```c
 CATALYST_RESULT catrl_map_shrink(CATRLLIB_MAP* map);
@@ -841,7 +903,7 @@ If key resizing fails, the Map is unchanged. If value resizing fails, the smalle
 
 **See Also:** [catrl_map_expand](#catrl_map_expand), [catrl_map_free](#catrl_map_free)
 
-### catrl_map_free
+#### catrl_map_free
 
 ```c
 CATALYST_RESULT catrl_map_free(CATRLLIB_MAP* map);
@@ -872,7 +934,9 @@ Success clears both pointers and retains the key and value sizes for reuse. Two 
 
 **See Also:** [catmm_heap_free](../catmmlib/index.md#catmm_heap_free)
 
-### catrl_array_init
+### Array
+
+#### catrl_array_init
 
 ```c
 void catrl_array_init(CATRLLIB_ARRAY* array, CATALYST_NUINT size);
@@ -887,7 +951,7 @@ Initialize an empty Array without allocating memory. All fields except `size` be
 
 **C++ equivalent:** `catalyst::array_init`.
 
-### catrl_array_add
+#### catrl_array_add
 
 ```c
 void catrl_array_add(CATRLLIB_ARRAY* array, CATMMLIB_POINTER element);
@@ -902,7 +966,7 @@ Append a copy of an element at index `length` without allocating memory or movin
 
 **C++ equivalent:** `catalyst::array_add`.
 
-### catrl_array_insert
+#### catrl_array_insert
 
 ```c
 void catrl_array_insert(CATRLLIB_ARRAY* array, CATALYST_NUINT index, CATMMLIB_POINTER element);
@@ -918,7 +982,7 @@ Insert an element copy, shifting subsequent elements right. Insertion at `length
 
 **C++ equivalent:** `catalyst::array_insert`.
 
-### catrl_array_remove
+#### catrl_array_remove
 
 ```c
 void catrl_array_remove(CATRLLIB_ARRAY* array, CATALYST_NUINT index);
@@ -933,7 +997,7 @@ Remove an element and shift subsequent elements left, preserving order and capac
 
 **C++ equivalent:** `catalyst::array_remove`.
 
-### catrl_array_contains
+#### catrl_array_contains
 
 ```c
 CATALYST_BOOL catrl_array_contains(const CATRLLIB_ARRAY* array, CATMMLIB_POINTER element);
@@ -950,7 +1014,7 @@ Determine whether an equal element exists by byte equality.
 
 **Returns:** `CATALYST_TRUE` if an equal element exists; `CATALYST_FALSE` otherwise.
 
-### catrl_array_get
+#### catrl_array_get
 
 ```c
 CATMMLIB_POINTERW catrl_array_get(CATRLLIB_ARRAY* array, CATALYST_NUINT index);
@@ -967,7 +1031,7 @@ Borrow the stored element without copying or allocating. The caller may read or 
 
 **Returns:** A borrowed writable pointer to the indexed element. For typed access, the caller must establish alignment, representation and object lifetime; otherwise use byte access.
 
-### catrl_array_set
+#### catrl_array_set
 
 ```c
 void catrl_array_set(CATRLLIB_ARRAY* array, CATALYST_NUINT index, CATMMLIB_POINTER element);
@@ -983,7 +1047,7 @@ Replace the element at the specified index without changing length, capacity, or
 
 **C++ equivalent:** `catalyst::array_set`.
 
-### catrl_array_clear
+#### catrl_array_clear
 
 ```c
 void catrl_array_clear(CATRLLIB_ARRAY* array);
@@ -997,7 +1061,7 @@ Set length to zero without releasing storage or erasing its bytes.
 
 **C++ equivalent:** `catalyst::array_clear`.
 
-### catrl_array_expand
+#### catrl_array_expand
 
 ```c
 CATALYST_RESULT catrl_array_expand(CATRLLIB_ARRAY* array, CATALYST_NUINT capacity);
@@ -1031,7 +1095,7 @@ Increase capacity to the requested element count, preserving order and elements.
 
 **See Also:** [catrl_array_shrink](#catrl_array_shrink), [catmm_heap_realloc](../catmmlib/index.md#catmm_heap_realloc)
 
-### catrl_array_shrink
+#### catrl_array_shrink
 
 ```c
 CATALYST_RESULT catrl_array_shrink(CATRLLIB_ARRAY* array);
@@ -1063,7 +1127,7 @@ Reduce capacity to `max(length, capacity / 2)`, rounded down. Preserve elements 
 
 **See Also:** [catrl_array_expand](#catrl_array_expand), [catrl_array_free](#catrl_array_free)
 
-### catrl_array_free
+#### catrl_array_free
 
 ```c
 CATALYST_RESULT catrl_array_free(CATRLLIB_ARRAY* array);
@@ -1090,7 +1154,9 @@ Release storage and clear `data`, length, and capacity, retaining `size` for reu
 
 **See Also:** [catmm_heap_free](../catmmlib/index.md#catmm_heap_free)
 
-### catrl_file_init
+### File
+
+#### catrl_file_init
 
 ```c
 void catrl_file_init(CATRLLIB_FILE* file, CATRLLIB_ARRAY* metadata, CATRLLIB_ARRAY* data, CATALYST_RESULT (*resolver)(const CATRLLIB_FILE*, CATALYST_NUINT, CATRLLIB_ARRAY*));
@@ -1109,7 +1175,7 @@ Transfer both Arrays into the File without allocation or copying elements. The s
 
 **See Also:** [CATRLLIB_FILE](#catrllib_file), [catrl_file_free](#catrl_file_free)
 
-### catrl_file_get
+#### catrl_file_get
 
 ```c
 CATALYST_RESULT catrl_file_get(const CATRLLIB_FILE* file, CATALYST_NUINT index, CATRLLIB_ARRAY* output);
@@ -1140,7 +1206,7 @@ Return the resolver's status and detail using this function's context and operat
 
 **See Also:** [CATRLLIB_FILE](#catrllib_file)
 
-### catrl_file_free
+#### catrl_file_free
 
 ```c
 CATALYST_RESULT catrl_file_free(CATRLLIB_FILE* file);
@@ -1171,7 +1237,9 @@ Success clears the resolver and retains both Array sizes. Separate resolver outp
 
 **See Also:** [catrl_array_free](#catrl_array_free)
 
-### catrl_stream_init
+### Stream
+
+#### catrl_stream_init
 
 ```c
 CATALYST_RESULT catrl_stream_init(CATRLLIB_STREAM* stream, CATALYST_NUINT ssize, CATALYST_NUINT lifetime, CATALYST_RESULT (*next)(CATRLLIB_STREAM*, CATMMLIB_POINTERW, CATALYST_NUINT));
@@ -1207,7 +1275,7 @@ Failure clears all public fields and leaves no owned allocation; initialization 
 
 **See Also:** [CATRLLIB_STREAM](#catrllib_stream), [catrl_stream_free](#catrl_stream_free), [catmm_heap_alloc](../catmmlib/index.md#catmm_heap_alloc)
 
-### catrl_stream_next
+#### catrl_stream_next
 
 ```c
 CATALYST_RESULT catrl_stream_next(CATRLLIB_STREAM* stream, CATALYST_NUINT csize, CATMMLIB_POINTERW* output);
@@ -1280,7 +1348,7 @@ Producer context and operation are replaced. `ERROR_INVALID_ARGUMENT` details `0
 
 **See Also:** [CATRLLIB_STREAM](#catrllib_stream), [catrl_stream_init](#catrl_stream_init), [catrl_stream_free](#catrl_stream_free), [catmm_heap_realloc](../catmmlib/index.md#catmm_heap_realloc)
 
-### catrl_stream_free
+#### catrl_stream_free
 
 ```c
 CATALYST_RESULT catrl_stream_free(CATRLLIB_STREAM* stream);
@@ -1313,7 +1381,9 @@ On failure, unreleased allocations remain owned, with `state` and `ssize` retain
 
 **See Also:** [catrl_stream_init](#catrl_stream_init), [catmm_heap_free](../catmmlib/index.md#catmm_heap_free)
 
-### catrl_queue_init
+### Queue
+
+#### catrl_queue_init
 
 ```c
 void catrl_queue_init(CATRLLIB_QUEUE* queue, CATALYST_NUINT size);
@@ -1328,7 +1398,7 @@ Initialize an empty Queue without allocation; all fields except size become zero
 
 **C++ equivalent:** `catalyst::queue_init`.
 
-### catrl_queue_enqueue
+#### catrl_queue_enqueue
 
 ```c
 void catrl_queue_enqueue(CATRLLIB_QUEUE* queue, CATMMLIB_POINTER element);
@@ -1343,7 +1413,7 @@ Copy an element to the logical end without allocation. Duplicate values are perm
 
 **C++ equivalent:** `catalyst::queue_enqueue`.
 
-### catrl_queue_dequeue
+#### catrl_queue_dequeue
 
 ```c
 CATALYST_BOOL catrl_queue_dequeue(CATRLLIB_QUEUE* queue, CATMMLIB_POINTERW output);
@@ -1360,7 +1430,7 @@ Remove and copy the oldest element without allocation; retain capacity.
 
 **Returns:** `CATALYST_TRUE` if removed and exactly size bytes copied; `CATALYST_FALSE` if empty, with output and collection unchanged.
 
-### catrl_queue_peek
+#### catrl_queue_peek
 
 ```c
 CATMMLIB_POINTERW catrl_queue_peek(CATRLLIB_QUEUE* queue);
@@ -1376,7 +1446,7 @@ Borrow the writable oldest element without removing it. Do not free independentl
 
 **Returns:** Pointer to the live element, or null when empty.
 
-### catrl_queue_clear
+#### catrl_queue_clear
 
 ```c
 void catrl_queue_clear(CATRLLIB_QUEUE* queue);
@@ -1390,7 +1460,7 @@ Empty the Queue without changing capacity or erasing element bytes. All former e
 
 **C++ equivalent:** `catalyst::queue_clear`.
 
-### catrl_queue_expand
+#### catrl_queue_expand
 
 ```c
 CATALYST_RESULT catrl_queue_expand(CATRLLIB_QUEUE* queue, CATALYST_NUINT capacity);
@@ -1422,7 +1492,7 @@ Increase capacity to the exact requested slot count; smaller or equal requests a
 | `0x84290382` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize storage | Other failure is `ERROR_INVALID_STATE` |
 | `0x00290400` | `SUCCESS` | Commit requested capacity | — |
 
-### catrl_queue_shrink
+#### catrl_queue_shrink
 
 ```c
 CATALYST_RESULT catrl_queue_shrink(CATRLLIB_QUEUE* queue);
@@ -1452,7 +1522,7 @@ Reduce capacity to `max(length, capacity / 2)`, rounded down. Preserve elements 
 | `0x842A0282` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize storage | Other failure is `ERROR_INVALID_STATE` |
 | `0x002A0300` | `SUCCESS` | Commit smaller capacity | — |
 
-### catrl_queue_free
+#### catrl_queue_free
 
 ```c
 CATALYST_RESULT catrl_queue_free(CATRLLIB_QUEUE* queue);
@@ -1477,7 +1547,9 @@ Release owned data and clear capacity and length, retaining element size for reu
 | `0x842B0200` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Release storage | — |
 | `0x002B0300` | `SUCCESS` | Clear ownership and count | — |
 
-### catrl_stack_init
+### Stack
+
+#### catrl_stack_init
 
 ```c
 void catrl_stack_init(CATRLLIB_STACK* stack, CATALYST_NUINT size);
@@ -1492,7 +1564,7 @@ Initialize an empty Stack without allocation; all fields except size become zero
 
 **C++ equivalent:** `catalyst::stack_init`.
 
-### catrl_stack_push
+#### catrl_stack_push
 
 ```c
 void catrl_stack_push(CATRLLIB_STACK* stack, CATMMLIB_POINTER element);
@@ -1507,7 +1579,7 @@ Copy an element to the top without allocation. Duplicate values are permitted.
 
 **C++ equivalent:** `catalyst::stack_push`.
 
-### catrl_stack_pop
+#### catrl_stack_pop
 
 ```c
 CATALYST_BOOL catrl_stack_pop(CATRLLIB_STACK* stack, CATMMLIB_POINTERW output);
@@ -1524,7 +1596,7 @@ Remove and copy the most recently inserted element without allocation; retain ca
 
 **Returns:** `CATALYST_TRUE` if removed and exactly size bytes copied; `CATALYST_FALSE` if empty, with output and collection unchanged.
 
-### catrl_stack_peek
+#### catrl_stack_peek
 
 ```c
 CATMMLIB_POINTERW catrl_stack_peek(CATRLLIB_STACK* stack);
@@ -1540,7 +1612,7 @@ Borrow the writable top element without removing it. Do not free independently; 
 
 **Returns:** Pointer to the live element, or null when empty.
 
-### catrl_stack_clear
+#### catrl_stack_clear
 
 ```c
 void catrl_stack_clear(CATRLLIB_STACK* stack);
@@ -1554,7 +1626,7 @@ Empty the Stack without changing capacity or erasing element bytes. All former e
 
 **C++ equivalent:** `catalyst::stack_clear`.
 
-### catrl_stack_expand
+#### catrl_stack_expand
 
 ```c
 CATALYST_RESULT catrl_stack_expand(CATRLLIB_STACK* stack, CATALYST_NUINT capacity);
@@ -1586,7 +1658,7 @@ Increase capacity to the exact requested slot count; smaller or equal requests a
 | `0x84310382` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize storage | Other failure is `ERROR_INVALID_STATE` |
 | `0x00310400` | `SUCCESS` | Commit requested capacity | — |
 
-### catrl_stack_shrink
+#### catrl_stack_shrink
 
 ```c
 CATALYST_RESULT catrl_stack_shrink(CATRLLIB_STACK* stack);
@@ -1616,7 +1688,7 @@ Reduce capacity to `max(length, capacity / 2)`, rounded down. Preserve elements 
 | `0x84320282` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize storage | Other failure is `ERROR_INVALID_STATE` |
 | `0x00320300` | `SUCCESS` | Commit smaller capacity | — |
 
-### catrl_stack_free
+#### catrl_stack_free
 
 ```c
 CATALYST_RESULT catrl_stack_free(CATRLLIB_STACK* stack);
@@ -1641,7 +1713,9 @@ Release owned data and clear capacity and length, retaining element size for reu
 | `0x84330200` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Release storage | — |
 | `0x00330300` | `SUCCESS` | Clear ownership and count | — |
 
-### catrl_pool_init
+### Pool
+
+#### catrl_pool_init
 
 ```c
 void catrl_pool_init(CATRLLIB_POOL* pool, CATALYST_NUINT size);
@@ -1656,7 +1730,7 @@ Initialize an empty Pool without allocation; all fields except size become zero 
 
 **C++ equivalent:** `catalyst::pool_init`.
 
-### catrl_pool_acquire
+#### catrl_pool_acquire
 
 ```c
 CATALYST_BOOL catrl_pool_acquire(CATRLLIB_POOL* pool, CATALYST_NUINT* index);
@@ -1673,7 +1747,7 @@ Mark the lowest available slot occupied without allocation or initialization of 
 
 **Returns:** `CATALYST_TRUE` if acquired, with index written; `CATALYST_FALSE` if full, leaving output and Pool unchanged.
 
-### catrl_pool_release
+#### catrl_pool_release
 
 ```c
 CATALYST_BOOL catrl_pool_release(CATRLLIB_POOL* pool, CATALYST_NUINT index);
@@ -1690,7 +1764,7 @@ Mark an occupied slot free without moving any other slot or erasing its bytes. I
 
 **Returns:** `CATALYST_TRUE` if released; `CATALYST_FALSE` if absent, without mutation.
 
-### catrl_pool_contains
+#### catrl_pool_contains
 
 ```c
 CATALYST_BOOL catrl_pool_contains(const CATRLLIB_POOL* pool, CATALYST_NUINT index);
@@ -1707,7 +1781,7 @@ Test whether an index identifies an acquired slot.
 
 **Returns:** `CATALYST_TRUE` if occupied; `CATALYST_FALSE` otherwise.
 
-### catrl_pool_get
+#### catrl_pool_get
 
 ```c
 CATMMLIB_POINTERW catrl_pool_get(CATRLLIB_POOL* pool, CATALYST_NUINT index);
@@ -1724,7 +1798,7 @@ Borrow the writable occupied slot. Do not release storage independently; reacqui
 
 **Returns:** Pointer to the slot, or null if unoccupied or out of range.
 
-### catrl_pool_clear
+#### catrl_pool_clear
 
 ```c
 void catrl_pool_clear(CATRLLIB_POOL* pool);
@@ -1738,7 +1812,7 @@ Empty the Pool without changing capacity or erasing element bytes. All former el
 
 **C++ equivalent:** `catalyst::pool_clear`.
 
-### catrl_pool_expand
+#### catrl_pool_expand
 
 ```c
 CATALYST_RESULT catrl_pool_expand(CATRLLIB_POOL* pool, CATALYST_NUINT capacity);
@@ -1777,7 +1851,7 @@ Increase capacity to the exact requested slot count; smaller or equal requests a
 | `0x843A0482` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize data | Other failure is `ERROR_INVALID_STATE` |
 | `0x003A0500` | `SUCCESS` | Commit requested capacity | — |
 
-### catrl_pool_shrink
+#### catrl_pool_shrink
 
 ```c
 CATALYST_RESULT catrl_pool_shrink(CATRLLIB_POOL* pool);
@@ -1814,7 +1888,7 @@ Reduce capacity to the larger of half the current capacity (rounded down) and on
 | `0x843B0382` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize bitmap | Other failure is `ERROR_INVALID_STATE` |
 | `0x003B0400` | `SUCCESS` | Commit smaller capacity | — |
 
-### catrl_pool_free
+#### catrl_pool_free
 
 ```c
 CATALYST_RESULT catrl_pool_free(CATRLLIB_POOL* pool);
@@ -1841,7 +1915,9 @@ Release data, then bitmap, retaining slot size for reuse. After successful data 
 | `0x843C0300` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Release bitmap | — |
 | `0x003C0400` | `SUCCESS` | Clear ownership | — |
 
-### catrl_registry_init
+### Registry
+
+#### catrl_registry_init
 
 ```c
 void catrl_registry_init(CATRLLIB_REGISTRY* registry, CATALYST_NUINT size);
@@ -1856,7 +1932,7 @@ Initialize unused storage without allocation. Do not initialize an object that s
 
 **C++ equivalent:** `catalyst::registry_init`.
 
-### catrl_registry_register
+#### catrl_registry_register
 
 ```c
 CATALYST_RESULT catrl_registry_register(CATRLLIB_REGISTRY* registry, CATMMLIB_POINTER element, CATALYST_NUINT* identity);
@@ -1897,7 +1973,7 @@ Copy an element and assign the next unissued identity. Reserve element slots usi
 | `0x84500582` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Allocate page | Other failure is ERROR_INVALID_STATE |
 | `0x00500600` | `SUCCESS` | Assign identity and insert element | — |
 
-### catrl_registry_deregister
+#### catrl_registry_deregister
 
 ```c
 CATALYST_RESULT catrl_registry_deregister(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
@@ -1925,7 +2001,7 @@ Remove an identity if present; otherwise succeed without change. If its page wou
 | `0x84510400` | `ERROR_ACCESS_DENIED`: release denied | Release empty page | — |
 | `0x00510500` | `SUCCESS` | Remove and repair mapping | — |
 
-### catrl_registry_contains
+#### catrl_registry_contains
 
 ```c
 CATALYST_BOOL catrl_registry_contains(const CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
@@ -1942,7 +2018,7 @@ Test registration using the numeric lookup.
 
 **C++ equivalent:** `catalyst::registry_contains`.
 
-### catrl_registry_get
+#### catrl_registry_get
 
 ```c
 CATMMLIB_POINTERW catrl_registry_get(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity);
@@ -1959,7 +2035,7 @@ Borrow a writable element without transferring ownership. Reacquire after mutati
 
 **C++ equivalent:** `catalyst::registry_get`.
 
-### catrl_registry_set
+#### catrl_registry_set
 
 ```c
 CATALYST_BOOL catrl_registry_set(CATRLLIB_REGISTRY* registry, CATALYST_NUINT identity, CATMMLIB_POINTER element);
@@ -1977,7 +2053,7 @@ Replace the registered element's bytes without changing its identity or allocati
 
 **C++ equivalent:** `catalyst::registry_set`.
 
-### catrl_registry_clear
+#### catrl_registry_clear
 
 ```c
 CATALYST_RESULT catrl_registry_clear(CATRLLIB_REGISTRY* registry);
@@ -2002,7 +2078,7 @@ Remove elements from the end of dense storage and release empty pages, retaining
 | `0x84550200` | `ERROR_ACCESS_DENIED`: release denied | Remove element and release page | — |
 | `0x00550300` | `SUCCESS` | Clear live elements | — |
 
-### catrl_registry_expand
+#### catrl_registry_expand
 
 ```c
 CATALYST_RESULT catrl_registry_expand(CATRLLIB_REGISTRY* registry, CATALYST_NUINT slots);
@@ -2042,7 +2118,7 @@ Reserve the exact requested larger number of element slots without allocating lo
 | `0x84560582` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize data | Other failure is ERROR_INVALID_STATE |
 | `0x00560600` | `SUCCESS` | Commit slots | — |
 
-### catrl_registry_shrink
+#### catrl_registry_shrink
 
 ```c
 CATALYST_RESULT catrl_registry_shrink(CATRLLIB_REGISTRY* registry);
@@ -2086,7 +2162,7 @@ Reduce element slots to the larger of half the current count (rounded down) and 
 | `0x84570482` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize directory | Other failure is ERROR_INVALID_STATE |
 | `0x00570500` | `SUCCESS` | Commit storage reductions | — |
 
-### catrl_registry_free
+#### catrl_registry_free
 
 ```c
 CATALYST_RESULT catrl_registry_free(CATRLLIB_REGISTRY* registry);
@@ -2117,7 +2193,9 @@ Clear live elements, then release the page directory, data, and keys in order. O
 | `0x84580500` | `ERROR_ACCESS_DENIED`: release denied | Release keys | — |
 | `0x00580600` | `SUCCESS` | Clear ownership | — |
 
-### catrl_hashset_init
+### HashSet
+
+#### catrl_hashset_init
 
 ```c
 void catrl_hashset_init(CATRLLIB_HASHSET* set, CATALYST_NUINT size);
@@ -2132,7 +2210,7 @@ Initialize unused HashSet storage without allocation. All fields except element 
 
 **C++ equivalent:** `catalyst::hashset_init`.
 
-### catrl_hashset_add
+#### catrl_hashset_add
 
 ```c
 CATALYST_BOOL catrl_hashset_add(CATRLLIB_HASHSET* set, CATMMLIB_POINTER element);
@@ -2149,7 +2227,7 @@ Look up the element by hash and byte equality. If absent, copy the element into 
 
 **C++ equivalent:** `catalyst::hashset_add`.
 
-### catrl_hashset_remove
+#### catrl_hashset_remove
 
 ```c
 CATALYST_BOOL catrl_hashset_remove(CATRLLIB_HASHSET* set, CATMMLIB_POINTER element);
@@ -2166,7 +2244,7 @@ Remove the matching member without allocating or changing capacity. If a match i
 
 **C++ equivalent:** `catalyst::hashset_remove`.
 
-### catrl_hashset_contains
+#### catrl_hashset_contains
 
 ```c
 CATALYST_BOOL catrl_hashset_contains(const CATRLLIB_HASHSET* set, CATMMLIB_POINTER element);
@@ -2183,7 +2261,7 @@ Determine whether the element belongs to the HashSet by hashing and byte equalit
 
 **C++ equivalent:** `catalyst::hashset_contains`.
 
-### catrl_hashset_clear
+#### catrl_hashset_clear
 
 ```c
 void catrl_hashset_clear(CATRLLIB_HASHSET* set);
@@ -2197,7 +2275,7 @@ Remove all members and clear the bucket index without releasing storage, changin
 
 **C++ equivalent:** `catalyst::hashset_clear`.
 
-### catrl_hashset_expand
+#### catrl_hashset_expand
 
 ```c
 CATALYST_RESULT catrl_hashset_expand(CATRLLIB_HASHSET* set, CATALYST_NUINT capacity);
@@ -2237,7 +2315,7 @@ Increase capacity to the exact requested element count; smaller or equal request
 | `0x84420582` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize buckets | Other failure is `ERROR_INVALID_STATE` |
 | `0x00420600` | `SUCCESS` | Commit requested capacity | — |
 
-### catrl_hashset_shrink
+#### catrl_hashset_shrink
 
 ```c
 CATALYST_RESULT catrl_hashset_shrink(CATRLLIB_HASHSET* set);
@@ -2274,7 +2352,7 @@ Reduce capacity to `max(cardinality, capacity / 2)`, rounded down. Preserve all 
 | `0x84430382` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize buckets | Other failure is `ERROR_INVALID_STATE` |
 | `0x00430400` | `SUCCESS` | Complete smaller capacity | — |
 
-### catrl_hashset_free
+#### catrl_hashset_free
 
 ```c
 CATALYST_RESULT catrl_hashset_free(CATRLLIB_HASHSET* set);
@@ -2301,7 +2379,9 @@ Release data, then buckets, retaining element size for reuse. After successful d
 | `0x84440300` | `ERROR_ACCESS_DENIED`: allocation, release, or cleanup denied | Release buckets | — |
 | `0x00440400` | `SUCCESS` | Clear ownership | — |
 
-### catrl_hashmap_init
+### HashMap
+
+#### catrl_hashmap_init
 
 ```c
 void catrl_hashmap_init(CATRLLIB_HASHMAP* map, CATALYST_NUINT ksize, CATALYST_NUINT vsize);
@@ -2317,7 +2397,7 @@ Initialize unused HashMap storage without allocation. All fields except key and 
 
 **C++ equivalent:** `catalyst::hashmap_init`.
 
-### catrl_hashmap_add
+#### catrl_hashmap_add
 
 ```c
 CATALYST_BOOL catrl_hashmap_add(CATRLLIB_HASHMAP* map, CATMMLIB_POINTER key, CATMMLIB_POINTER value);
@@ -2335,7 +2415,7 @@ Look up the key by hash and byte equality. If absent, copy the key and value int
 
 **C++ equivalent:** `catalyst::hashmap_add`.
 
-### catrl_hashmap_remove
+#### catrl_hashmap_remove
 
 ```c
 CATALYST_BOOL catrl_hashmap_remove(CATRLLIB_HASHMAP* map, CATMMLIB_POINTER key);
@@ -2352,7 +2432,7 @@ Remove the matching association without allocating or changing capacity. If a ma
 
 **C++ equivalent:** `catalyst::hashmap_remove`.
 
-### catrl_hashmap_contains
+#### catrl_hashmap_contains
 
 ```c
 CATALYST_BOOL catrl_hashmap_contains(const CATRLLIB_HASHMAP* map, CATMMLIB_POINTER key);
@@ -2369,7 +2449,7 @@ Determine whether the key belongs to the HashMap by hashing and byte equality. D
 
 **C++ equivalent:** `catalyst::hashmap_contains`.
 
-### catrl_hashmap_get
+#### catrl_hashmap_get
 
 ```c
 CATMMLIB_POINTERW catrl_hashmap_get(CATRLLIB_HASHMAP* map, CATMMLIB_POINTER key);
@@ -2386,7 +2466,7 @@ Borrow the stored value associated with a key without copying or allocating. The
 
 **C++ equivalent:** `catalyst::hashmap_get`.
 
-### catrl_hashmap_set
+#### catrl_hashmap_set
 
 ```c
 CATALYST_BOOL catrl_hashmap_set(CATRLLIB_HASHMAP* map, CATMMLIB_POINTER key, CATMMLIB_POINTER value);
@@ -2404,7 +2484,7 @@ Replace the value bytes of an existing key without allocating or changing the ke
 
 **C++ equivalent:** `catalyst::hashmap_set`.
 
-### catrl_hashmap_clear
+#### catrl_hashmap_clear
 
 ```c
 void catrl_hashmap_clear(CATRLLIB_HASHMAP* map);
@@ -2418,7 +2498,7 @@ Remove all associations and clear the bucket index without releasing storage, ch
 
 **C++ equivalent:** `catalyst::hashmap_clear`.
 
-### catrl_hashmap_expand
+#### catrl_hashmap_expand
 
 ```c
 CATALYST_RESULT catrl_hashmap_expand(CATRLLIB_HASHMAP* map, CATALYST_NUINT capacity);
@@ -2466,7 +2546,7 @@ Increase capacity to the exact requested pair count; smaller or equal requests a
 | `0x844C0782` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize buckets | Other failure is `ERROR_INVALID_STATE` |
 | `0x004C0800` | `SUCCESS` | Commit requested capacity | — |
 
-### catrl_hashmap_shrink
+#### catrl_hashmap_shrink
 
 ```c
 CATALYST_RESULT catrl_hashmap_shrink(CATRLLIB_HASHMAP* map);
@@ -2510,7 +2590,7 @@ Reduce capacity to `max(cardinality, capacity / 2)`, rounded down. Preserve all 
 | `0x844D0482` | `ERROR_ACCESS_DENIED`: dual cleanup failure | Resize buckets | Other failure is `ERROR_INVALID_STATE` |
 | `0x004D0500` | `SUCCESS` | Complete smaller capacity | — |
 
-### catrl_hashmap_free
+#### catrl_hashmap_free
 
 ```c
 CATALYST_RESULT catrl_hashmap_free(CATRLLIB_HASHMAP* map);

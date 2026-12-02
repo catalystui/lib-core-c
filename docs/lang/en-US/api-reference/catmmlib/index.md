@@ -13,9 +13,9 @@ Provides native and managed-heap zero-filled memory allocation, resizing and rel
 
 - [Usage Notes](#usage-notes)
 - [Summary](#summary)
-- [Macros](#macros)
-- [Types](#types)
-- [Functions](#functions)
+- [Macros](#macros-1)
+- [Types](#types-1)
+- [Functions](#functions-1)
 
 ## Usage Notes
 
@@ -35,6 +35,14 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ## Summary
 
+### Macros
+
+| Macro | Meaning |
+| --- | --- |
+| [CATMMLIB_API](#catmmlib_api) | Native symbol export/import annotation. |
+
+### Types
+
 | Type | Meaning |
 | --- | --- |
 | [CATMMLIB_WORD](#catmmlib_word) | One memory byte. |
@@ -42,18 +50,28 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [CATMMLIB_POINTER](#catmmlib_pointer) | Readable memory. |
 | [CATMMLIB_POINTERW](#catmmlib_pointerw) | Writable memory. |
 
-| Macro | Meaning |
-| --- | --- |
-| [CATMMLIB_API](#catmmlib_api) | Native symbol export/import annotation. |
+### Functions
+
+#### Native Allocation
 
 | Function | Behavior |
 | --- | --- |
 | [catmm_alloc](#catmm_alloc) | Allocate zero-filled bytes through the native backend. |
 | [catmm_realloc](#catmm_realloc) | Resize native storage while preserving existing bytes and zero-filling growth. |
 | [catmm_free](#catmm_free) | Release a live native allocation. |
+
+#### Managed Allocation
+
+| Function | Behavior |
+| --- | --- |
 | [catmm_heap_alloc](#catmm_heap_alloc) | Allocate zero-filled bytes through the managed heap. |
 | [catmm_heap_realloc](#catmm_heap_realloc) | Resize a managed allocation while preserving existing bytes and zero-filling growth. |
 | [catmm_heap_free](#catmm_heap_free) | Release a live managed allocation. |
+
+#### Byte Operations
+
+| Function | Behavior |
+| --- | --- |
 | [catmm_copy](#catmm_copy) | Copy non-overlapping bytes. |
 | [catmm_move](#catmm_move) | Move possibly overlapping bytes. |
 | [catmm_compare](#catmm_compare) | Compare unsigned bytes. |
@@ -121,7 +139,9 @@ typedef void* CATMMLIB_POINTERW;
 
 ## Functions
 
-### catmm_alloc
+### Native Allocation
+
+#### catmm_alloc
 
 ```c
 CATALYST_RESULT catmm_alloc(CATMMLIB_POINTERW* memory, CATALYST_NUINT size);
@@ -151,7 +171,7 @@ Allocate `size` zero-filled bytes through the native backend, with native fundam
 
 **See Also:** [catmm_free](#catmm_free)
 
-### catmm_realloc
+#### catmm_realloc
 
 ```c
 CATALYST_RESULT catmm_realloc(CATMMLIB_POINTERW* memory, CATALYST_NUINT new_size);
@@ -199,7 +219,7 @@ the original allocation pointer.
 
 **See Also:** [catmm_alloc](#catmm_alloc)
 
-### catmm_free
+#### catmm_free
 
 ```c
 CATALYST_RESULT catmm_free(CATMMLIB_POINTERW memory);
@@ -227,7 +247,9 @@ Release a native allocation. Success ends its lifetime without clearing the call
 
 **See Also:** [catmm_alloc](#catmm_alloc)
 
-### catmm_heap_alloc
+### Managed Allocation
+
+#### catmm_heap_alloc
 
 ```c
 CATALYST_RESULT catmm_heap_alloc(CATMMLIB_POINTERW* memory, CATALYST_NUINT size);
@@ -257,7 +279,7 @@ Allocate `size` zero-filled bytes through the managed heap, with native fundamen
 
 **See Also:** [catmm_heap_free](#catmm_heap_free)
 
-### catmm_heap_realloc
+#### catmm_heap_realloc
 
 ```c
 CATALYST_RESULT catmm_heap_realloc(CATMMLIB_POINTERW* memory, CATALYST_NUINT new_size);
@@ -302,7 +324,7 @@ the original allocation pointer.
 
 **See Also:** [catmm_heap_alloc](#catmm_heap_alloc)
 
-### catmm_heap_free
+#### catmm_heap_free
 
 ```c
 CATALYST_RESULT catmm_heap_free(CATMMLIB_POINTERW memory);
@@ -330,7 +352,9 @@ Release a managed allocation. Backing storage may remain cached. Success ends it
 
 **See Also:** [catmm_heap_alloc](#catmm_heap_alloc)
 
-### catmm_copy
+### Byte Operations
+
+#### catmm_copy
 
 ```c
 void catmm_copy(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST_NUINT size);
@@ -348,7 +372,7 @@ Copy bytes without allocation. Identical addresses and zero size are no-ops; oth
 
 **See Also:** [catmm_move](#catmm_move)
 
-### catmm_move
+#### catmm_move
 
 ```c
 void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST_NUINT size);
@@ -366,7 +390,7 @@ Move bytes as if through temporary storage, including overlap. Identical address
 
 **See Also:** [catmm_copy](#catmm_copy)
 
-### catmm_compare
+#### catmm_compare
 
 ```c
 CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size);
@@ -386,7 +410,7 @@ Compare unsigned bytes lexicographically. Stop at the first difference; equal ad
 
 **See Also:** [catmm_copy](#catmm_copy)
 
-### catmm_equals
+#### catmm_equals
 
 ```c
 CATALYST_BOOL catmm_equals(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size);
@@ -406,7 +430,7 @@ Determine whether both regions contain identical bytes, without establishing lex
 
 **See Also:** [catmm_compare](#catmm_compare)
 
-### catmm_fill
+#### catmm_fill
 
 ```c
 void catmm_fill(CATMMLIB_POINTERW memory, CATMMLIB_WORD value, CATALYST_NUINT size);

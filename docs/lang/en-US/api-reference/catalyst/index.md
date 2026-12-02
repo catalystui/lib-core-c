@@ -12,10 +12,10 @@ Provides the foundational numeric types, text representations, and operation res
 
 - [Usage Notes](#usage-notes)
 - [Summary](#summary)
-- [Types](#types)
-- [Constants](#constants)
-- [Functions](#functions)
-- [C++ Members](#c-members)
+- [Types](#types-1)
+- [Constants](#constants-1)
+- [Functions](#functions-1)
+- [C++ Members](#c-members-1)
 - [Target Configuration](#target-configuration)
 - [See Also](#see-also)
 
@@ -29,7 +29,9 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ## Summary
 
-**Numerics**
+### Types
+
+#### Numerics
 
 | C Type | C++ Type | Description | Availability |
 | --- | --- | --- | --- |
@@ -49,7 +51,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATALYST_NINT`](#catalyst_nint) | `NINT` | Signed pointer-width integer. | Always |
 | [`CATALYST_NUINT`](#catalyst_nuint) | `NUINT` | Unsigned pointer-width integer. | Always |
 
-**Text Encoding**
+#### Text Encoding
 
 | C Type | C++ Type | Description |
 | --- | --- | --- |
@@ -68,7 +70,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATALYST_UTF16LE`](#catalyst_utf16le) | `UTF16LE` | Read-only UTF-16LE string pointer. |
 | [`CATALYST_UTF16LEW`](#catalyst_utf16lew) | `UTF16LEW` | Writable UTF-16LE string pointer. |
 
-**Operation Status**
+#### Operation Status
 
 | C Type | C++ Type | Description |
 | --- | --- | --- |
@@ -77,6 +79,8 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATALYST_OPERATION_CODE`](#catalyst_operation_code) | `OPERATION_CODE` | Identifies a distinct operation within its execution context. |
 | [`CATALYST_DETAIL_CODE`](#catalyst_detail_code) | `DETAIL_CODE` | Represents additional information about an operation. |
 | [`CATALYST_RESULT`](#catalyst_result) | `RESULT` | Contains the four ordered result bytes. |
+
+### Constants
 
 | Constants | Description |
 | --- | --- |
@@ -88,7 +92,9 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [Result code constants](#result-code-constants) | Zero-valued C++ context, operation, and detail constants. |
 | [Target configuration](#target-configuration) | Type-availability and language-version definitions. |
 
-**Status Code Predicates**
+### Functions
+
+#### Status Code Predicates
 
 | C Macro | C++ Function | Description |
 | --- | --- | --- |
@@ -97,31 +103,43 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATALYST_STATUS_CODE_IS_ERROR`](#catalyst_status_code_is_error) | [`status_code_is_error`](#status_code_is_error) | Tests whether a status belongs to the Error level. |
 | [`CATALYST_STATUS_CODE_IS_FATAL`](#catalyst_status_code_is_fatal) | [`status_code_is_fatal`](#status_code_is_fatal) | Tests whether a status belongs to the Fatal level. |
 
-**C++ Value-Type Members**
+### C++ Members
+
+#### CODEPOINT members
 
 | Type | Member | Description |
 | --- | --- | --- |
-| [`CODEPOINT`](#codepoint-members) | [Default constructor](#codepoint-default-constructor) | Initializes the default value. |
-| [`CODEPOINT`](#codepoint-members) | [Field constructor](#codepoint-field-constructor) | Initializes the individual fields. |
-| [`CODEPOINT`](#codepoint-members) | [Copy constructor](#codepoint-copy-constructor) | Copies the C representation. |
-| [`CODEPOINT`](#codepoint-members) | [Copy assignment](#codepoint-copy-assignment) | Assigns the C representation. |
-| [`CODEPOINT`](#codepoint-members) | [Numeric constructor](#codepoint-numeric-constructor) | Initializes from a supported Catalyst unsigned integer. |
-| [`CODEPOINT`](#codepoint-members) | [Numeric assignment](#codepoint-numeric-assignment) | Assigns from a supported Catalyst unsigned integer. |
-| [`CODEPOINT`](#codepoint-members) | [Numeric conversion](#codepoint-numeric-conversion) | Converts to a supported Catalyst unsigned integer. |
-| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members) | [Default constructor](#utf16le_code_unit-default-constructor) | Initializes the default value. |
-| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members) | [Field constructor](#utf16le_code_unit-field-constructor) | Initializes the individual fields. |
-| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members) | [Copy constructor](#utf16le_code_unit-copy-constructor) | Copies the C representation. |
-| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members) | [Copy assignment](#utf16le_code_unit-copy-assignment) | Assigns the C representation. |
-| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members) | [Numeric constructor](#utf16le_code_unit-numeric-constructor) | Initializes from a supported Catalyst unsigned integer. |
-| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members) | [Numeric assignment](#utf16le_code_unit-numeric-assignment) | Assigns from a supported Catalyst unsigned integer. |
-| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members) | [Numeric conversion](#utf16le_code_unit-numeric-conversion) | Converts to a supported Catalyst unsigned integer. |
-| [`RESULT`](#result-members) | [Default constructor](#result-default-constructor) | Initializes the default value. |
-| [`RESULT`](#result-members) | [Field constructor](#result-field-constructor) | Initializes the individual fields. |
-| [`RESULT`](#result-members) | [Copy constructor](#result-copy-constructor) | Copies the C representation. |
-| [`RESULT`](#result-members) | [Copy assignment](#result-copy-assignment) | Assigns the C representation. |
-| [`RESULT`](#result-members) | [Numeric constructor](#result-numeric-constructor) | Initializes from a supported Catalyst unsigned integer. |
-| [`RESULT`](#result-members) | [Numeric assignment](#result-numeric-assignment) | Assigns from a supported Catalyst unsigned integer. |
-| [`RESULT`](#result-members) | [Numeric conversion](#result-numeric-conversion) | Converts to a supported Catalyst unsigned integer. |
+| [`CODEPOINT`](#codepoint-members-1) | [Default constructor](#codepoint-default-constructor) | Initializes the default value. |
+| [`CODEPOINT`](#codepoint-members-1) | [Field constructor](#codepoint-field-constructor) | Initializes the individual fields. |
+| [`CODEPOINT`](#codepoint-members-1) | [Copy constructor](#codepoint-copy-constructor) | Copies the C representation. |
+| [`CODEPOINT`](#codepoint-members-1) | [Copy assignment](#codepoint-copy-assignment) | Assigns the C representation. |
+| [`CODEPOINT`](#codepoint-members-1) | [Numeric constructor](#codepoint-numeric-constructor) | Initializes from a supported Catalyst unsigned integer. |
+| [`CODEPOINT`](#codepoint-members-1) | [Numeric assignment](#codepoint-numeric-assignment) | Assigns from a supported Catalyst unsigned integer. |
+| [`CODEPOINT`](#codepoint-members-1) | [Numeric conversion](#codepoint-numeric-conversion) | Converts to a supported Catalyst unsigned integer. |
+
+#### UTF16LE_CODE_UNIT members
+
+| Type | Member | Description |
+| --- | --- | --- |
+| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members-1) | [Default constructor](#utf16le_code_unit-default-constructor) | Initializes the default value. |
+| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members-1) | [Field constructor](#utf16le_code_unit-field-constructor) | Initializes the individual fields. |
+| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members-1) | [Copy constructor](#utf16le_code_unit-copy-constructor) | Copies the C representation. |
+| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members-1) | [Copy assignment](#utf16le_code_unit-copy-assignment) | Assigns the C representation. |
+| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members-1) | [Numeric constructor](#utf16le_code_unit-numeric-constructor) | Initializes from a supported Catalyst unsigned integer. |
+| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members-1) | [Numeric assignment](#utf16le_code_unit-numeric-assignment) | Assigns from a supported Catalyst unsigned integer. |
+| [`UTF16LE_CODE_UNIT`](#utf16le_code_unit-members-1) | [Numeric conversion](#utf16le_code_unit-numeric-conversion) | Converts to a supported Catalyst unsigned integer. |
+
+#### RESULT members
+
+| Type | Member | Description |
+| --- | --- | --- |
+| [`RESULT`](#result-members-1) | [Default constructor](#result-default-constructor) | Initializes the default value. |
+| [`RESULT`](#result-members-1) | [Field constructor](#result-field-constructor) | Initializes the individual fields. |
+| [`RESULT`](#result-members-1) | [Copy constructor](#result-copy-constructor) | Copies the C representation. |
+| [`RESULT`](#result-members-1) | [Copy assignment](#result-copy-assignment) | Assigns the C representation. |
+| [`RESULT`](#result-members-1) | [Numeric constructor](#result-numeric-constructor) | Initializes from a supported Catalyst unsigned integer. |
+| [`RESULT`](#result-members-1) | [Numeric assignment](#result-numeric-assignment) | Assigns from a supported Catalyst unsigned integer. |
+| [`RESULT`](#result-members-1) | [Numeric conversion](#result-numeric-conversion) | Converts to a supported Catalyst unsigned integer. |
 
 ## Types
 
@@ -432,7 +450,7 @@ typedef struct CATALYST_CODEPOINT {
 `byte2` — Bits 15–8.  
 `byte3` — Bits 7–0 (least significant byte).
 
-**C++ equivalent:** `catalyst::CODEPOINT` publicly derives from this structure. See [CODEPOINT members](#codepoint-members).
+**C++ equivalent:** `catalyst::CODEPOINT` publicly derives from this structure. See [CODEPOINT members](#codepoint-members-1).
 
 #### CATALYST_ASCII_CODE_UNIT
 
@@ -545,7 +563,7 @@ typedef struct CATALYST_UTF16LE_CODE_UNIT {
 `lsb` — Least significant byte, stored first on the fallback path.  
 `msb` — Most significant byte, stored second on the fallback path.
 
-**C++ equivalent:** `catalyst::UTF16LE_CODE_UNIT` aliases this same structure, with constructors and optional numeric conversions enabled under `__cplusplus`. C and C++ arrays share the same element type. See [UTF16LE_CODE_UNIT members](#utf16le_code_unit-members).
+**C++ equivalent:** `catalyst::UTF16LE_CODE_UNIT` aliases this same structure, with constructors and optional numeric conversions enabled under `__cplusplus`. C and C++ arrays share the same element type. See [UTF16LE_CODE_UNIT members](#utf16le_code_unit-members-1).
 
 #### CATALYST_UTF16LE
 
@@ -633,7 +651,7 @@ Results use `0xSSCCOODD` significance order: status, context, operation, detail.
 
 A C aggregate has no automatic default initialization unless initialized by its declaration or storage duration.
 
-**C++ equivalent:** `catalyst::RESULT` publicly derives from this structure. See [RESULT members](#result-members).
+**C++ equivalent:** `catalyst::RESULT` publicly derives from this structure. See [RESULT members](#result-members-1).
 
 ## Constants
 
@@ -753,7 +771,9 @@ These C++ constants have no corresponding named C constants.
 
 ## Functions
 
-### CATALYST_STATUS_CODE_IS_SUCCESS
+### Status Code Predicates
+
+#### CATALYST_STATUS_CODE_IS_SUCCESS
 
 ```c
 #define CATALYST_STATUS_CODE_IS_SUCCESS(status) \
@@ -772,7 +792,7 @@ A true comparison expression for values 0x00–0x3F, inclusive; otherwise false.
 
 **See Also:** [`status_code_is_success`](#status_code_is_success), [Status level mask](#status-level-mask).
 
-### status_code_is_success
+#### status_code_is_success
 
 ```cpp
 inline BOOL status_code_is_success(STATUS_CODE status);
@@ -790,7 +810,7 @@ Tests whether the given status belongs to the Success level.
 
 **See Also:** [`CATALYST_STATUS_CODE_IS_SUCCESS`](#catalyst_status_code_is_success).
 
-### CATALYST_STATUS_CODE_IS_WARNING
+#### CATALYST_STATUS_CODE_IS_WARNING
 
 ```c
 #define CATALYST_STATUS_CODE_IS_WARNING(status) \
@@ -809,7 +829,7 @@ A true comparison expression for values 0x40–0x7F, inclusive; otherwise false.
 
 **See Also:** [`status_code_is_warning`](#status_code_is_warning), [Status level mask](#status-level-mask).
 
-### status_code_is_warning
+#### status_code_is_warning
 
 ```cpp
 inline BOOL status_code_is_warning(STATUS_CODE status);
@@ -827,7 +847,7 @@ Tests whether the given status belongs to the Warning level.
 
 **See Also:** [`CATALYST_STATUS_CODE_IS_WARNING`](#catalyst_status_code_is_warning).
 
-### CATALYST_STATUS_CODE_IS_ERROR
+#### CATALYST_STATUS_CODE_IS_ERROR
 
 ```c
 #define CATALYST_STATUS_CODE_IS_ERROR(status) \
@@ -846,7 +866,7 @@ A true comparison expression for values 0x80–0xBF, inclusive; otherwise false.
 
 **See Also:** [`status_code_is_error`](#status_code_is_error), [Status level mask](#status-level-mask).
 
-### status_code_is_error
+#### status_code_is_error
 
 ```cpp
 inline BOOL status_code_is_error(STATUS_CODE status);
@@ -864,7 +884,7 @@ Tests whether the given status belongs to the Error level.
 
 **See Also:** [`CATALYST_STATUS_CODE_IS_ERROR`](#catalyst_status_code_is_error).
 
-### CATALYST_STATUS_CODE_IS_FATAL
+#### CATALYST_STATUS_CODE_IS_FATAL
 
 ```c
 #define CATALYST_STATUS_CODE_IS_FATAL(status) \
@@ -883,7 +903,7 @@ A true comparison expression for values 0xC0–0xFF, inclusive; otherwise false.
 
 **See Also:** [`status_code_is_fatal`](#status_code_is_fatal), [Status level mask](#status-level-mask).
 
-### status_code_is_fatal
+#### status_code_is_fatal
 
 ```cpp
 inline BOOL status_code_is_fatal(STATUS_CODE status);

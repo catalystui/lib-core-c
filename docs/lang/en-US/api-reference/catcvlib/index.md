@@ -13,10 +13,10 @@ Provides deterministic conversions between Catalyst numeric values, byte sequenc
 
 - [Usage Notes](#usage-notes)
 - [Summary](#summary)
-- [Macros](#macros)
-- [Types](#types)
-- [Constants](#constants)
-- [Functions](#functions)
+- [Macros](#macros-1)
+- [Types](#types-1)
+- [Constants](#constants-1)
+- [Functions](#functions-1)
 
 ## Usage Notes
 
@@ -36,13 +36,19 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ## Summary
 
+### Macros
+
 | Macro | Description |
 | --- | --- |
 | [`CATCVLIB_API`](#catcvlib_api) | Export/import annotation. |
 
+### Types
+
 | Type | Description |
 | --- | --- |
 | [`CATCVLIB_FORMAT`](#catcvlib_format) | One-byte numerical formatting representation. |
+
+### Constants
 
 | Constant | Value | Description |
 | --- | --- | --- |
@@ -62,7 +68,9 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATCVLIB_FORMAT_NOTATION_MASK`](#catcvlib_format_notation_mask) | `0x0C` | Select the two notation bits. |
 | [`CATCVLIB_FORMAT_OPTIONS_MASK`](#catcvlib_format_options_mask) | `0xF0` | Select the four independent option bits. |
 
-**Logical values**
+### Functions
+
+#### Logical values
 
 | Function | Description |
 | --- | --- |
@@ -71,7 +79,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catcv_utf8_to_bool`](#catcv_utf8_to_bool) | Convert a terminated UTF-8 representation to a boolean. |
 | [`catcv_bool_to_utf8`](#catcv_bool_to_utf8) | Convert a boolean to a terminated UTF-8 representation. |
 
-**Integers**
+#### Integers
 
 | Function | Description |
 | --- | --- |
@@ -98,7 +106,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catcv_utf8_to_nuint`](#catcv_utf8_to_nuint) | Convert a terminated UTF-8 representation to a native-width unsigned integer using the specified format. |
 | [`catcv_nuint_to_utf8`](#catcv_nuint_to_utf8) | Convert a native-width unsigned integer to a terminated UTF-8 representation using the specified format and minimum digit count. |
 
-**Real numbers**
+#### Real numbers
 
 | Function | Description |
 | --- | --- |
@@ -107,14 +115,14 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catcv_utf8_to_double`](#catcv_utf8_to_double) | Convert a terminated UTF-8 decimal representation to a double. |
 | [`catcv_double_to_utf8`](#catcv_double_to_utf8) | Convert a double to a terminated UTF-8 representation using the specified format and precision. |
 
-**Hexadecimal**
+#### Hexadecimal
 
 | Function | Description |
 | --- | --- |
 | [`catcv_bytes_to_hex`](#catcv_bytes_to_hex) | Convert a byte sequence to a terminated UTF-8 hexadecimal representation. |
 | [`catcv_hex_to_bytes`](#catcv_hex_to_bytes) | Convert a terminated UTF-8 hexadecimal representation to a byte sequence. |
 
-**Base64**
+#### Base64
 
 | Function | Description |
 | --- | --- |

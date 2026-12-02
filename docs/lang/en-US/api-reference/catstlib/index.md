@@ -12,9 +12,9 @@ Provides explicitly owned, mutable UTF-8 strings with managed collection storage
 
 - [Usage Notes](#usage-notes)
 - [Summary](#summary)
-- [Macros](#macros)
-- [Types](#types)
-- [Functions](#functions)
+- [Macros](#macros-1)
+- [Types](#types-1)
+- [Functions](#functions-1)
 
 ## Usage Notes
 
@@ -32,13 +32,21 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ## Summary
 
+### Macros
+
 | Macro | Description |
 | --- | --- |
 | [CATSTLIB_API](#catstlib_api) | Public C ABI decoration. |
 
+### Types
+
 | Type | Description |
 | --- | --- |
 | [CATSTLIB_STRING](#catstlib_string) | Opaque owned UTF-8 string. |
+
+### Functions
+
+#### Allocation
 
 | Function | Description |
 | --- | --- |
@@ -46,19 +54,34 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [catst_string_free](#catst_string_free) | Release backing storage and then the descriptor, clearing the caller's pointer on success. |
 | [catst_string_expand](#catst_string_expand) | Increase payload capacity to exactly the requested number of bytes if larger. |
 | [catst_string_shrink](#catst_string_shrink) | Release backing storage if empty. |
+
+#### Access
+
+| Function | Description |
+| --- | --- |
 | [catst_string_data](#catst_string_data) | Borrow a read-only terminated UTF-8 view, using a static terminator when unallocated. |
 | [catst_string_size](#catst_string_size) | Return the payload byte count. |
 | [catst_string_length](#catst_string_length) | Count all Unicode scalars, including a leading U+FEFF. |
 | [catst_string_capacity](#catst_string_capacity) | Return the total payload capacity. |
 | [catst_string_empty](#catst_string_empty) | Determine whether the string contains any text. |
+| [catst_string_get](#catst_string_get) | Decode the scalar at a valid index in the already validated string. |
+
+#### Mutation
+
+| Function | Description |
+| --- | --- |
 | [catst_string_assign](#catst_string_assign) | Validate and replace text. |
 | [catst_string_append](#catst_string_append) | Validate and append text. |
 | [catst_string_append_codepoint](#catst_string_append_codepoint) | Encode and append one nonzero scalar. |
 | [catst_string_insert](#catst_string_insert) | Validate and insert text at a scalar boundary. |
 | [catst_string_remove](#catst_string_remove) | Remove a complete scalar range without allocating or reducing capacity. |
-| [catst_string_get](#catst_string_get) | Decode the scalar at a valid index in the already validated string. |
 | [catst_string_set](#catst_string_set) | Encode and replace one scalar. |
 | [catst_string_clear](#catst_string_clear) | Empty the string without allocating or releasing backing storage. |
+
+#### Comparison and Search
+
+| Function | Description |
+| --- | --- |
 | [catst_string_compare](#catst_string_compare) | Compare unsigned UTF-8 bytes in lexicographic order, equivalent to scalar order for valid UTF-8. |
 | [catst_string_equals](#catst_string_equals) | Test exact scalar sequence equality. |
 | [catst_string_contains](#catst_string_contains) | Search for an exact contiguous sequence. |
@@ -86,7 +109,9 @@ typedef struct CATSTLIB_STRING CATSTLIB_STRING;
 
 ## Functions
 
-### catst_string_alloc
+### Allocation
+
+#### catst_string_alloc
 
 ```c
 CATALYST_RESULT catst_string_alloc(CATSTLIB_STRING** string);
@@ -112,7 +137,7 @@ Allocate only the descriptor, leaving backing storage unallocated.
 | `0x91010100` | `ERROR_ALLOCATION_FAILED` | Allocate descriptor failed | — |
 | `0x00010200` | `SUCCESS` | Publish descriptor | — |
 
-### catst_string_free
+#### catst_string_free
 
 ```c
 CATALYST_RESULT catst_string_free(CATSTLIB_STRING** string);
@@ -139,7 +164,7 @@ Release backing storage and then the descriptor, clearing the caller's pointer o
 | `0x84020300` | `ERROR_ACCESS_DENIED` | Release descriptor failed | — |
 | `0x00020400` | `SUCCESS` | Clear caller pointer | — |
 
-### catst_string_expand
+#### catst_string_expand
 
 ```c
 CATALYST_RESULT catst_string_expand(CATSTLIB_STRING* string, CATALYST_NUINT capacity);
@@ -170,7 +195,7 @@ Increase payload capacity to exactly the requested number of bytes if larger; ot
 | `0x82030184` | `ERROR_INVALID_STATE` | Reservation failed | Other cleanup failure: `ERROR_ACCESS_DENIED` |
 | `0x84030182` | `ERROR_ACCESS_DENIED` | Reservation failed | Other cleanup failure: `ERROR_INVALID_STATE` |
 
-### catst_string_shrink
+#### catst_string_shrink
 
 ```c
 CATALYST_RESULT catst_string_shrink(CATSTLIB_STRING* string);
@@ -204,7 +229,9 @@ Release backing storage if empty; otherwise shrink the Array to max(length, capa
 | `0x82040284` | `ERROR_INVALID_STATE` | Shrink failed | Other cleanup failure: `ERROR_ACCESS_DENIED` |
 | `0x84040282` | `ERROR_ACCESS_DENIED` | Shrink failed | Other cleanup failure: `ERROR_INVALID_STATE` |
 
-### catst_string_data
+### Access
+
+#### catst_string_data
 
 ```c
 CATALYST_UTF8 catst_string_data(const CATSTLIB_STRING* string);
@@ -220,7 +247,7 @@ Borrow a read-only terminated UTF-8 view, using a static terminator when unalloc
 
 **Returns:** Non-null borrowed UTF-8 pointer; reacquire after mutation, resize or free attempts.
 
-### catst_string_size
+#### catst_string_size
 
 ```c
 CATALYST_NUINT catst_string_size(const CATSTLIB_STRING* string);
@@ -236,7 +263,7 @@ Return the payload byte count.
 
 **Returns:** Number of UTF-8 code units excluding termination.
 
-### catst_string_length
+#### catst_string_length
 
 ```c
 CATALYST_NUINT catst_string_length(const CATSTLIB_STRING* string);
@@ -252,7 +279,7 @@ Count all Unicode scalars, including a leading U+FEFF.
 
 **Returns:** Scalar count, not grapheme count.
 
-### catst_string_capacity
+#### catst_string_capacity
 
 ```c
 CATALYST_NUINT catst_string_capacity(const CATSTLIB_STRING* string);
@@ -268,7 +295,7 @@ Return the total payload capacity.
 
 **Returns:** Capacity in bytes excluding termination; zero when unallocated.
 
-### catst_string_empty
+#### catst_string_empty
 
 ```c
 CATALYST_BOOL catst_string_empty(const CATSTLIB_STRING* string);
@@ -284,7 +311,26 @@ Determine whether the string contains any text.
 
 **Returns:** `CATALYST_TRUE` if empty, otherwise `CATALYST_FALSE`.
 
-### catst_string_assign
+#### catst_string_get
+
+```c
+CATALYST_CODEPOINT catst_string_get(const CATSTLIB_STRING* string, CATALYST_NUINT index);
+```
+
+Decode the scalar at a valid index in the already validated string.
+
+**Parameters:**
+
+- `string`: Live initialized string, borrowed for the call.  
+- `index`: Zero-based scalar index identifying an existing scalar.
+
+**C++ equivalent:** `catalyst::string_get`.
+
+**Returns:** The Unicode codepoint.
+
+### Mutation
+
+#### catst_string_assign
 
 ```c
 CATALYST_RESULT catst_string_assign(CATSTLIB_STRING* string, CATALYST_UTF8 text);
@@ -320,7 +366,7 @@ Validate and replace text; empty input clears without releasing storage. Failure
 | `0x820A0284` | `ERROR_INVALID_STATE` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_ACCESS_DENIED` |
 | `0x840A0282` | `ERROR_ACCESS_DENIED` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_INVALID_STATE` |
 
-### catst_string_append
+#### catst_string_append
 
 ```c
 CATALYST_RESULT catst_string_append(CATSTLIB_STRING* string, CATALYST_UTF8 text);
@@ -356,7 +402,7 @@ Validate and append text; empty input is a no-op. Failure preserves text and cap
 | `0x820B0284` | `ERROR_INVALID_STATE` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_ACCESS_DENIED` |
 | `0x840B0282` | `ERROR_ACCESS_DENIED` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_INVALID_STATE` |
 
-### catst_string_append_codepoint
+#### catst_string_append_codepoint
 
 ```c
 CATALYST_RESULT catst_string_append_codepoint(CATSTLIB_STRING* string, CATALYST_CODEPOINT codepoint);
@@ -388,7 +434,7 @@ Encode and append one nonzero scalar. Failure preserves text and capacity.
 | `0x820C0384` | `ERROR_INVALID_STATE` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_ACCESS_DENIED` |
 | `0x840C0382` | `ERROR_ACCESS_DENIED` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_INVALID_STATE` |
 
-### catst_string_insert
+#### catst_string_insert
 
 ```c
 CATALYST_RESULT catst_string_insert(CATSTLIB_STRING* string, CATALYST_NUINT index, CATALYST_UTF8 text);
@@ -425,7 +471,7 @@ Validate and insert text at a scalar boundary; empty input is a no-op. Failure p
 | `0x820D0284` | `ERROR_INVALID_STATE` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_ACCESS_DENIED` |
 | `0x840D0282` | `ERROR_ACCESS_DENIED` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_INVALID_STATE` |
 
-### catst_string_remove
+#### catst_string_remove
 
 ```c
 void catst_string_remove(CATSTLIB_STRING* string, CATALYST_NUINT index, CATALYST_NUINT length);
@@ -441,24 +487,7 @@ Remove a complete scalar range without allocating or reducing capacity. Zero len
 
 **C++ equivalent:** `catalyst::string_remove`.
 
-### catst_string_get
-
-```c
-CATALYST_CODEPOINT catst_string_get(const CATSTLIB_STRING* string, CATALYST_NUINT index);
-```
-
-Decode the scalar at a valid index in the already validated string.
-
-**Parameters:**
-
-- `string`: Live initialized string, borrowed for the call.  
-- `index`: Zero-based scalar index identifying an existing scalar.
-
-**C++ equivalent:** `catalyst::string_get`.
-
-**Returns:** The Unicode codepoint.
-
-### catst_string_set
+#### catst_string_set
 
 ```c
 CATALYST_RESULT catst_string_set(CATSTLIB_STRING* string, CATALYST_NUINT index, CATALYST_CODEPOINT codepoint);
@@ -491,7 +520,7 @@ Encode and replace one scalar; byte length may change. Failure preserves text an
 | `0x82100384` | `ERROR_INVALID_STATE` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_ACCESS_DENIED` |
 | `0x84100382` | `ERROR_ACCESS_DENIED` | Replacement extent or reservation failed | Other cleanup failure: `ERROR_INVALID_STATE` |
 
-### catst_string_clear
+#### catst_string_clear
 
 ```c
 void catst_string_clear(CATSTLIB_STRING* string);
@@ -505,7 +534,9 @@ Empty the string without allocating or releasing backing storage.
 
 **C++ equivalent:** `catalyst::string_clear`.
 
-### catst_string_compare
+### Comparison and Search
+
+#### catst_string_compare
 
 ```c
 CATALYST_SBYTE catst_string_compare(const CATSTLIB_STRING* string1, const CATSTLIB_STRING* string2);
@@ -522,7 +553,7 @@ Compare unsigned UTF-8 bytes in lexicographic order, equivalent to scalar order 
 
 **Returns:** `-1`, `0`, or `1` for less than, equal to, or greater than the second string.
 
-### catst_string_equals
+#### catst_string_equals
 
 ```c
 CATALYST_BOOL catst_string_equals(const CATSTLIB_STRING* string1, const CATSTLIB_STRING* string2);
@@ -539,7 +570,7 @@ Test exact scalar sequence equality.
 
 **Returns:** `CATALYST_TRUE` on equality, otherwise `CATALYST_FALSE`.
 
-### catst_string_contains
+#### catst_string_contains
 
 ```c
 CATALYST_BOOL catst_string_contains(const CATSTLIB_STRING* string, const CATSTLIB_STRING* text);
@@ -556,7 +587,7 @@ Search for an exact contiguous sequence; an empty sequence is always present.
 
 **Returns:** `CATALYST_TRUE` if present, otherwise `CATALYST_FALSE`.
 
-### catst_string_find
+#### catst_string_find
 
 ```c
 CATALYST_BOOL catst_string_find(const CATSTLIB_STRING* string, const CATSTLIB_STRING* text, CATALYST_NUINT* index);
@@ -574,7 +605,7 @@ Find the first exact contiguous sequence; an empty sequence matches at index zer
 
 **Returns:** `CATALYST_TRUE` on a match (writes index), otherwise `CATALYST_FALSE`.
 
-### catst_string_starts_with
+#### catst_string_starts_with
 
 ```c
 CATALYST_BOOL catst_string_starts_with(const CATSTLIB_STRING* string, const CATSTLIB_STRING* text);
@@ -591,7 +622,7 @@ Test an exact prefix; an empty prefix always matches.
 
 **Returns:** `CATALYST_TRUE` on a match, otherwise `CATALYST_FALSE`.
 
-### catst_string_ends_with
+#### catst_string_ends_with
 
 ```c
 CATALYST_BOOL catst_string_ends_with(const CATSTLIB_STRING* string, const CATSTLIB_STRING* text);

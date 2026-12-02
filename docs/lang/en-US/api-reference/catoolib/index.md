@@ -13,9 +13,9 @@ The Object-Oriented Library represents the composite relationships defined by FR
 
 - [Usage Notes](#usage-notes)
 - [Summary](#summary)
-- [Macros](#macros)
-- [Types](#types)
-- [Functions](#functions)
+- [Macros](#macros-1)
+- [Types](#types-1)
+- [Functions](#functions-1)
 
 ## Usage Notes
 
@@ -35,6 +35,14 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ## Summary
 
+### Macros
+
+| Macro | Meaning |
+| --- | --- |
+| [CATOOLIB_API](#catoolib_api) | Native symbol export/import annotation. |
+
+### Types
+
 | C type | C++ type | Description |
 | --- | --- | --- |
 | [CATOOLIB_MEMBER](#catoolib_member) | `MEMBER` | Owned payload and byte size. |
@@ -46,9 +54,9 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [CATOOLIB_CLASS](#catoolib_class) | `CLASS` | Object containing default member definitions. |
 | [CATOOLIB_INTERFACE](#catoolib_interface) | `INTERFACE` | Object containing requirements and a validation callback. |
 
-| Macro | Meaning |
-| --- | --- |
-| [CATOOLIB_API](#catoolib_api) | Native symbol export/import annotation. |
+### Functions
+
+#### Member
 
 | Operation | Description |
 | --- | --- |
@@ -57,6 +65,11 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catoo_member_set`](#catoo_member_set) | Copy size readable bytes into a live member's payload; overlap is supported. Does not change its size or ownership. |
 | [`catoo_member_resize`](#catoo_member_resize) | Resize a live member to a nonzero byte size, preserving the common prefix and zero-filling growth. Same size is a no-op; failure preserves the payload and size. Successful resize may invalidate payload pointers but not the member descriptor, its key, or its resolved Field. |
 | [`catoo_member_free`](#catoo_member_free) | Release owned bytes, not referenced objects. Success empties the member; failure retains ownership. Empty members are a no-op. |
+
+#### Object
+
+| Operation | Description |
+| --- | --- |
 | [`catoo_object_init`](#catoo_object_init) | Initialize unused object storage without allocation; ksize is the nonzero byte width of every key. |
 | [`catoo_object_add`](#catoo_object_add) | Copy a distinct key and nonzero size readable payload bytes into an initialized object. Duplicate keys are no-ops; exhausted capacity is an error. Key must be outside the map and its allocations. Failure retains existing members. |
 | [`catoo_object_remove`](#catoo_object_remove) | Remove a keyed member and release its payload. Absent keys are no-ops; release failure retains the member. The key must be readable during lookup; it need not outlive the removed payload. |
@@ -66,19 +79,49 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catoo_object_shrink`](#catoo_object_shrink) | Halve map capacity without dropping members; failure may retain a smaller logical capacity. Reacquire borrowed members and fields after map resize attempts. |
 | [`catoo_object_clear`](#catoo_object_clear) | Release and remove all members, retaining map capacity. On failure, already removed members remain removed; remaining members are live. |
 | [`catoo_object_free`](#catoo_object_free) | Release all members then map storage. Failure retains unreleased resources for retry with object_free; success leaves a reusable empty object. |
+
+#### Field
+
+| Operation | Description |
+| --- | --- |
 | [`catoo_field_init`](#catoo_field_init) | Resolve a borrowed field from an initialized object using a readable key. The field borrows the object's stored key and member; input key storage is not retained. Reacquire after invalidating map operations. Absence clears the field and returns FALSE. |
 | [`catoo_field_get`](#catoo_field_get) | Copy a live resolved member into sufficient writable output storage outside its descriptor. |
 | [`catoo_field_set`](#catoo_field_set) | Copy size readable bytes into a live resolved member without changing its size or key. |
+
+#### Method
+
+| Operation | Description |
+| --- | --- |
 | [`catoo_method_invoke`](#catoo_method_invoke) | Invoke a live field containing a CATOOLIB_METHOD value with the exact callable type. Caller supplies valid arguments/output per callback; callback defines output validity and may invalidate the field. Invalid-argument indices 0–2 identify field, arguments, and output; any larger index is an invalid callback state. |
+
+#### Property
+
+| Operation | Description |
+| --- | --- |
 | [`catoo_property_get`](#catoo_property_get) | Invoke a live field containing a CATOOLIB_PROPERTY with a callable getter. Caller supplies valid output; callback defines its validity and may invalidate the field. Invalid-argument indices 0–1 identify field and output; any larger index is an invalid callback state. |
 | [`catoo_property_set`](#catoo_property_set) | Invoke a live field containing a CATOOLIB_PROPERTY with a callable setter. Caller supplies valid input; callback defines behavior and may invalidate the field. Invalid-argument indices 0–1 identify field and data; any larger index is an invalid callback state. |
+
+#### Structure
+
+| Operation | Description |
+| --- | --- |
 | [`catoo_structure_init`](#catoo_structure_init) | Clone a live object's members into unused structure storage. Keys are fixed by contract. Failure attempts cleanup; remaining ownership is freeable via structure_free. |
 | [`catoo_structure_get`](#catoo_structure_get) | Borrow the member associated with a readable key, or return null if absent. Do not change the structure's key set. |
 | [`catoo_structure_free`](#catoo_structure_free) | Release the structure's owned storage; failure retains unreleased resources for retry. |
+
+#### Class
+
+| Operation | Description |
+| --- | --- |
 | [`catoo_class_init`](#catoo_class_init) | Clone a live object into unused class storage as member definitions/defaults. Failure attempts cleanup; remaining ownership is freeable via class_free. |
 | [`catoo_class_create`](#catoo_class_create) | Clone a live class's definitions into unused object storage. Payload bytes are independent; embedded references remain shared. Failure attempts cleanup; remaining ownership is freeable via object_free. |
 | [`catoo_class_extend`](#catoo_class_extend) | Copy non-overlapping member definitions from a live base class with equal key width. Empty base is a no-op; overlapping keys are not implemented. On insertion failure attempt rollback; failed rollback may retain an appended prefix. Capacity/aliases may change. |
 | [`catoo_class_free`](#catoo_class_free) | Release the class's owned storage; failure retains unreleased resources for retry. Produced objects have independent payload storage. |
+
+#### Interface
+
+| Operation | Description |
+| --- | --- |
 | [`catoo_interface_init`](#catoo_interface_init) | Clone live requirements into unused interface storage. Nonempty requirements need a callable validator. Failure attempts cleanup; remaining ownership is freeable via interface_free. |
 | [`catoo_interface_validate`](#catoo_interface_validate) | Check each required key and its validator. Missing/incompatible keys produce FALSE; extra keys are permitted. Validator must not mutate either object and writes validity on SUCCESS. Non-SUCCESS callback results stop validation without writing output. |
 | [`catoo_interface_free`](#catoo_interface_free) | Release the interface's owned storage; failure retains unreleased resources for retry. Success clears the validator. |
@@ -233,7 +276,9 @@ In Result patterns, `SS` is the dependency/callback status byte and `DD` is its 
 
 ## Functions
 
-### catoo_member_init
+### Member
+
+#### catoo_member_init
 
 ```c
 CATALYST_RESULT catoo_member_init(CATOOLIB_MEMBER* member, CATALYST_NUINT size);
@@ -255,7 +300,7 @@ Initialize unused member storage. Nonzero size allocates zero-filled owned bytes
 | `0xSS0102DD` | Variable status | Heap allocation failure. | Dependency detail. |
 | `0x00010300` | SUCCESS | Member initialized. | — |
 
-### catoo_member_get
+#### catoo_member_get
 
 ```c
 void catoo_member_get(const CATOOLIB_MEMBER* member, CATMMLIB_POINTERW output);
@@ -271,7 +316,7 @@ Copy a live member's size bytes into sufficient writable output storage outside 
 
 **Returns:** No return value; the output receives the member bytes.
 
-### catoo_member_set
+#### catoo_member_set
 
 ```c
 void catoo_member_set(CATOOLIB_MEMBER* member, CATMMLIB_POINTER data);
@@ -287,7 +332,7 @@ Copy size readable bytes into a live member's payload; overlap is supported. Doe
 
 **Returns:** No return value; the member payload is updated without changing size.
 
-### catoo_member_resize
+#### catoo_member_resize
 
 ```c
 CATALYST_RESULT catoo_member_resize(CATOOLIB_MEMBER* member, CATALYST_NUINT size);
@@ -310,7 +355,7 @@ Resize a live member to a nonzero byte size, preserving the common prefix and ze
 | `0xSS1E03DD` | Variable non-success status | Heap resize failed; original payload and size remain live. | Dependency detail. |
 | `0x001E0400` | SUCCESS | Member resized. | — |
 
-### catoo_member_free
+#### catoo_member_free
 
 ```c
 CATALYST_RESULT catoo_member_free(CATOOLIB_MEMBER* member);
@@ -331,7 +376,9 @@ Release owned bytes, not referenced objects. Success empties the member; failure
 | `0xSS0402DD` | Variable status | Heap release failure. | Dependency detail. |
 | `0x00040300` | SUCCESS | Member released. | — |
 
-### catoo_object_init
+### Object
+
+#### catoo_object_init
 
 ```c
 void catoo_object_init(CATOOLIB_OBJECT* object, CATALYST_NUINT ksize);
@@ -347,7 +394,7 @@ Initialize unused object storage without allocation; ksize is the nonzero byte w
 
 **Returns:** No return value; the object has null storage, zero capacity and cardinality, and the specified key width.
 
-### catoo_object_add
+#### catoo_object_add
 
 ```c
 CATALYST_RESULT catoo_object_add(CATOOLIB_OBJECT* object, CATMMLIB_POINTER key, CATMMLIB_POINTER data, CATALYST_NUINT size);
@@ -373,7 +420,7 @@ Copy a distinct key and nonzero size readable payload bytes into an initialized 
 | `0xSS0604DD` | Variable status | Member allocation failure. | Dependency detail. |
 | `0x00060500` | SUCCESS | Member added. | — |
 
-### catoo_object_remove
+#### catoo_object_remove
 
 ```c
 CATALYST_RESULT catoo_object_remove(CATOOLIB_OBJECT* object, CATMMLIB_POINTER key);
@@ -395,7 +442,7 @@ Remove a keyed member and release its payload. Absent keys are no-ops; release f
 | `0xSS0702DD` | Variable status | Member release failure. | Dependency detail. |
 | `0x00070300` | SUCCESS | Member removed. | — |
 
-### catoo_object_contains
+#### catoo_object_contains
 
 ```c
 CATALYST_BOOL catoo_object_contains(const CATOOLIB_OBJECT* object, CATMMLIB_POINTER key);
@@ -411,7 +458,7 @@ Test a readable ksize-byte key against an initialized object.
 
 **Returns:** `TRUE` if the key exists; `FALSE` otherwise.
 
-### catoo_object_get
+#### catoo_object_get
 
 ```c
 CATOOLIB_MEMBER* catoo_object_get(CATOOLIB_OBJECT* object, CATMMLIB_POINTER key);
@@ -427,7 +474,7 @@ Borrow the member associated with a readable key, or return null if absent. Do n
 
 **Returns:** Borrowed writable member descriptor if present; null otherwise. Do not release it separately.
 
-### catoo_object_expand
+#### catoo_object_expand
 
 ```c
 CATALYST_RESULT catoo_object_expand(CATOOLIB_OBJECT* object, CATALYST_NUINT capacity);
@@ -449,7 +496,7 @@ Expand the initialized member map to the requested capacity; smaller/equal reque
 | `0x010A0100` | SUCCESS_NOOP | Capacity unchanged. | — |
 | `0xSS0A01DD` | Variable status | Map expansion failure. | Dependency detail. |
 
-### catoo_object_shrink
+#### catoo_object_shrink
 
 ```c
 CATALYST_RESULT catoo_object_shrink(CATOOLIB_OBJECT* object);
@@ -470,7 +517,7 @@ Halve map capacity without dropping members; failure may retain a smaller logica
 | `0x010B0100` | SUCCESS_NOOP | Capacity unchanged. | — |
 | `0xSS0B01DD` | Variable status | Map shrink failure. | Dependency detail. |
 
-### catoo_object_clear
+#### catoo_object_clear
 
 ```c
 CATALYST_RESULT catoo_object_clear(CATOOLIB_OBJECT* object);
@@ -491,7 +538,7 @@ Release and remove all members, retaining map capacity. On failure, already remo
 | `0xSS0C02DD` | Variable status | Member release failure. | Dependency detail. |
 | `0x000C0300` | SUCCESS | Members removed. | — |
 
-### catoo_object_free
+#### catoo_object_free
 
 ```c
 CATALYST_RESULT catoo_object_free(CATOOLIB_OBJECT* object);
@@ -513,7 +560,9 @@ Release all members then map storage. Failure retains unreleased resources for r
 | `0x010D0200` | SUCCESS_NOOP | Already released. | — |
 | `0xSS0D02DD` | Variable status | Map release failure. | Dependency detail. |
 
-### catoo_field_init
+### Field
+
+#### catoo_field_init
 
 ```c
 CATALYST_BOOL catoo_field_init(CATOOLIB_FIELD* field, CATOOLIB_OBJECT* object, CATMMLIB_POINTER key);
@@ -530,7 +579,7 @@ Resolve a borrowed field from an initialized object using a readable key. The fi
 
 **Returns:** `TRUE` and a resolved borrowed field if present; `FALSE` and a zeroed (all-null) field otherwise.
 
-### catoo_field_get
+#### catoo_field_get
 
 ```c
 void catoo_field_get(const CATOOLIB_FIELD* field, CATMMLIB_POINTERW output);
@@ -546,7 +595,7 @@ Copy a live resolved member into sufficient writable output storage outside its 
 
 **Returns:** No return value; the output receives the member bytes.
 
-### catoo_field_set
+#### catoo_field_set
 
 ```c
 void catoo_field_set(CATOOLIB_FIELD* field, CATMMLIB_POINTER data);
@@ -562,7 +611,9 @@ Copy size readable bytes into a live resolved member without changing its size o
 
 **Returns:** No return value; the member payload is updated without changing its key or size.
 
-### catoo_method_invoke
+### Method
+
+#### catoo_method_invoke
 
 ```c
 CATALYST_RESULT catoo_method_invoke(const CATOOLIB_FIELD* field, CATMMLIB_POINTER arguments, CATMMLIB_POINTERW output);
@@ -587,7 +638,9 @@ Invoke a live field containing a CATOOLIB_METHOD value with the exact callable t
 | `0x81110102` | ERROR_INVALID_ARGUMENT | Callback rejects an argument. | Output parameter. |
 | `0x821102DD` | ERROR_INVALID_STATE | Callback reported an out-of-range argument index. | Rejected callback index (3–255). |
 
-### catoo_property_get
+### Property
+
+#### catoo_property_get
 
 ```c
 CATALYST_RESULT catoo_property_get(const CATOOLIB_FIELD* field, CATMMLIB_POINTERW output);
@@ -610,7 +663,7 @@ Invoke a live field containing a CATOOLIB_PROPERTY with a callable getter. Calle
 | `0x81120101` | ERROR_INVALID_ARGUMENT | Callback rejects an argument. | Output parameter. |
 | `0x821202DD` | ERROR_INVALID_STATE | Callback reported an out-of-range argument index. | Rejected callback index (2–255). |
 
-### catoo_property_set
+#### catoo_property_set
 
 ```c
 CATALYST_RESULT catoo_property_set(CATOOLIB_FIELD* field, CATMMLIB_POINTER data);
@@ -633,7 +686,9 @@ Invoke a live field containing a CATOOLIB_PROPERTY with a callable setter. Calle
 | `0x81130101` | ERROR_INVALID_ARGUMENT | Callback rejects an argument. | Data parameter. |
 | `0x821302DD` | ERROR_INVALID_STATE | Callback reported an out-of-range argument index. | Rejected callback index (2–255). |
 
-### catoo_structure_init
+### Structure
+
+#### catoo_structure_init
 
 ```c
 CATALYST_RESULT catoo_structure_init(CATOOLIB_STRUCTURE* structure, const CATOOLIB_OBJECT* object);
@@ -657,7 +712,7 @@ Clone a live object's members into unused structure storage. Keys are fixed by c
 | `0xSS1404DD` | Variable status | Cleanup failure after copy failure (fatal original outcome takes precedence). | Dependency detail. |
 | `0x00140500` | SUCCESS | Independent copy created. | — |
 
-### catoo_structure_get
+#### catoo_structure_get
 
 ```c
 CATOOLIB_MEMBER* catoo_structure_get(CATOOLIB_STRUCTURE* structure, CATMMLIB_POINTER key);
@@ -673,7 +728,7 @@ Borrow the member associated with a readable key, or return null if absent. Do n
 
 **Returns:** Borrowed writable member descriptor if present; null otherwise. Do not release it separately or change the structure's key set.
 
-### catoo_structure_free
+#### catoo_structure_free
 
 ```c
 CATALYST_RESULT catoo_structure_free(CATOOLIB_STRUCTURE* structure);
@@ -694,7 +749,9 @@ Release the structure's owned storage; failure retains unreleased resources for 
 | `0x01160100` | SUCCESS_NOOP | Already released. | — |
 | `0xSS1601DD` | Variable status | Object release failure. | Dependency detail. |
 
-### catoo_class_init
+### Class
+
+#### catoo_class_init
 
 ```c
 CATALYST_RESULT catoo_class_init(CATOOLIB_CLASS* class_, const CATOOLIB_OBJECT* definition);
@@ -718,7 +775,7 @@ Clone a live object into unused class storage as member definitions/defaults. Fa
 | `0xSS1704DD` | Variable status | Cleanup failure after copy failure (fatal original outcome takes precedence). | Dependency detail. |
 | `0x00170500` | SUCCESS | Independent copy created. | — |
 
-### catoo_class_create
+#### catoo_class_create
 
 ```c
 CATALYST_RESULT catoo_class_create(const CATOOLIB_CLASS* class_, CATOOLIB_OBJECT* object);
@@ -742,7 +799,7 @@ Clone a live class's definitions into unused object storage. Payload bytes are i
 | `0xSS1804DD` | Variable status | Cleanup failure after copy failure (fatal original outcome takes precedence). | Dependency detail. |
 | `0x00180500` | SUCCESS | Independent copy created. | — |
 
-### catoo_class_extend
+#### catoo_class_extend
 
 ```c
 CATALYST_RESULT catoo_class_extend(CATOOLIB_CLASS* class_, const CATOOLIB_CLASS* base);
@@ -769,7 +826,7 @@ Copy non-overlapping member definitions from a live base class with equal key wi
 | `0xSS1907DD` | Variable status | Rollback failure; fatal original outcome takes precedence. | Dependency detail. |
 | `0x00190800` | SUCCESS | Definitions appended. | — |
 
-### catoo_class_free
+#### catoo_class_free
 
 ```c
 CATALYST_RESULT catoo_class_free(CATOOLIB_CLASS* class_);
@@ -790,7 +847,9 @@ Release the class's owned storage; failure retains unreleased resources for retr
 | `0x011A0100` | SUCCESS_NOOP | Already released. | — |
 | `0xSS1A01DD` | Variable status | Object release failure. | Dependency detail. |
 
-### catoo_interface_init
+### Interface
+
+#### catoo_interface_init
 
 ```c
 CATALYST_RESULT catoo_interface_init(
@@ -819,7 +878,7 @@ Clone live requirements into unused interface storage. Nonempty requirements nee
 | `0xSS1B04DD` | Variable status | Cleanup failure after copy failure (fatal original outcome takes precedence). | Dependency detail. |
 | `0x001B0500` | SUCCESS | Independent copy created. | — |
 
-### catoo_interface_validate
+#### catoo_interface_validate
 
 ```c
 CATALYST_RESULT catoo_interface_validate(const CATOOLIB_INTERFACE* interface_, const CATOOLIB_OBJECT* object, CATALYST_BOOL* valid);
@@ -847,7 +906,7 @@ Check each required key and its validator. Missing/incompatible keys produce FAL
 | `0x001C0700` | SUCCESS | Member did not satisfy requirement. | — |
 | `0x001C0800` | SUCCESS | All requirements satisfied. | — |
 
-### catoo_interface_free
+#### catoo_interface_free
 
 ```c
 CATALYST_RESULT catoo_interface_free(CATOOLIB_INTERFACE* interface_);

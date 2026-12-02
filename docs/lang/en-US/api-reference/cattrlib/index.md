@@ -13,9 +13,9 @@ Provides Event, Process, Thread and Dispatcher operations for notification, exec
 
 - [Usage Notes](#usage-notes)
 - [Summary](#summary)
-- [Macros](#macros)
-- [Types](#types)
-- [Functions](#functions)
+- [Macros](#macros-1)
+- [Types](#types-1)
+- [Functions](#functions-1)
 
 ## Usage Notes
 
@@ -35,6 +35,14 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
 ## Summary
 
+### Macros
+
+| Macro | Meaning |
+| --- | --- |
+| [CATTRLIB_API](#cattrlib_api) | Native symbol export/import annotation. |
+
+### Types
+
 | Type | Meaning |
 | --- | --- |
 | [CATTRLIB_POINTERX](#cattrlib_pointerx) | Reference to executable instructions. |
@@ -44,9 +52,9 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [CATTRLIB_THREAD](#cattrlib_thread) | Path of execution within a process. |
 | [CATTRLIB_DISPATCHER](#cattrlib_dispatcher) | Mechanism selecting work for a thread. |
 
-| Macro | Meaning |
-| --- | --- |
-| [CATTRLIB_API](#cattrlib_api) | Native symbol export/import annotation. |
+### Functions
+
+#### Event
 
 | Function | Behavior |
 | --- | --- |
@@ -55,15 +63,30 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [cattr_event_unsubscribe](#cattr_event_unsubscribe) | Remove the last matching subscriber. |
 | [cattr_event_invoke](#cattr_event_invoke) | Invoke all subscribers. |
 | [cattr_event_free](#cattr_event_free) | Release Event storage. |
+
+#### Process
+
+| Function | Behavior |
+| --- | --- |
 | [cattr_process_current](#cattr_process_current) | Capture current process identity. |
 | [cattr_process_equals](#cattr_process_equals) | Compare process identities. |
 | [cattr_process_free](#cattr_process_free) | Release process identity storage. |
+
+#### Thread
+
+| Function | Behavior |
+| --- | --- |
 | [cattr_thread_create](#cattr_thread_create) | Establish an unstarted thread. |
 | [cattr_thread_current](#cattr_thread_current) | Capture current thread identity. |
 | [cattr_thread_start](#cattr_thread_start) | Start a created thread. |
 | [cattr_thread_wait](#cattr_thread_wait) | Join a started thread. |
 | [cattr_thread_equals](#cattr_thread_equals) | Compare thread identities. |
 | [cattr_thread_free](#cattr_thread_free) | Release thread state. |
+
+#### Dispatcher
+
+| Function | Behavior |
+| --- | --- |
 | [cattr_dispatcher_create](#cattr_dispatcher_create) | Establish bounded dispatch storage. |
 | [cattr_dispatcher_submit](#cattr_dispatcher_submit) | Execute directly or submit an independent invocation. |
 | [cattr_dispatcher_inspect](#cattr_dispatcher_inspect) | Inspect a live rule candidate. |
@@ -201,7 +224,9 @@ Handlers run synchronously outside the monitor. They may query the dispatcher bu
 
 ## Functions
 
-### cattr_event_init
+### Event
+
+#### cattr_event_init
 
 ```c
 void cattr_event_init(CATTRLIB_EVENT* event);
@@ -215,7 +240,7 @@ Initialize an empty Event without allocating storage.
 
 **C++ equivalent:** `catalyst::event_init`.
 
-### cattr_event_subscribe
+#### cattr_event_subscribe
 
 ```c
 CATALYST_RESULT cattr_event_subscribe(
@@ -253,7 +278,7 @@ Append a subscriber, expanding capacity geometrically when needed, bounded by th
 
 **See Also:** [catrl_array_expand](../catrllib/index.md#catrl_array_expand).
 
-### cattr_event_unsubscribe
+#### cattr_event_unsubscribe
 
 ```c
 CATALYST_BOOL cattr_event_unsubscribe(
@@ -275,7 +300,7 @@ Remove the last subscriber matching both references, preserving remaining order 
 
 **Returns:** `CATALYST_TRUE` if removed; otherwise `CATALYST_FALSE`.
 
-### cattr_event_invoke
+#### cattr_event_invoke
 
 ```c
 void cattr_event_invoke(CATTRLIB_EVENT* event, CATMMLIB_POINTERW arguments);
@@ -290,7 +315,7 @@ Execute every subscriber in subscription order on the invoking thread, without a
 
 **C++ equivalent:** `catalyst::event_invoke`.
 
-### cattr_event_free
+#### cattr_event_free
 
 ```c
 CATALYST_RESULT cattr_event_free(CATTRLIB_EVENT* event);
@@ -315,7 +340,9 @@ Release owned storage, leaving an empty reusable Event. Failure retains ownershi
 | `0x84120100` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release Array | — |
 | `0x00120100` | `SUCCESS` | Release Array | — |
 
-### cattr_process_current
+### Process
+
+#### cattr_process_current
 
 ```c
 CATALYST_RESULT cattr_process_current(CATTRLIB_PROCESS* process);
@@ -341,7 +368,7 @@ Capture the current native process into unused storage. The record owns its iden
 | `0x90010100` | `ERROR_BUFFER_OVERFLOW`: Allocation extent unrepresentable | Allocate identity record | — |
 | `0x91010100` | `ERROR_ALLOCATION_FAILED`: Allocation failed | Allocate identity record | — |
 
-### cattr_process_equals
+#### cattr_process_equals
 
 ```c
 CATALYST_BOOL cattr_process_equals(const CATTRLIB_PROCESS* process1, const CATTRLIB_PROCESS* process2);
@@ -358,7 +385,7 @@ Determine whether two live Process records identify the same native process.
 
 **Returns:** `CATALYST_TRUE` if identities match; otherwise `CATALYST_FALSE`.
 
-### cattr_process_free
+#### cattr_process_free
 
 ```c
 CATALYST_RESULT cattr_process_free(CATTRLIB_PROCESS* process);
@@ -383,7 +410,9 @@ Release identity storage without terminating the native process. An already rele
 | `0x82030200` | `ERROR_INVALID_STATE`: Release or pending cleanup failed | Release identity | — |
 | `0x84030200` | `ERROR_ACCESS_DENIED`: Release or cleanup denied | Release identity | — |
 
-### cattr_thread_create
+### Thread
+
+#### cattr_thread_create
 
 ```c
 CATALYST_RESULT cattr_thread_create(CATTRLIB_THREAD* thread, CATTRLIB_PROCESS* process, CATTRLIB_POINTERX entry, CATMMLIB_POINTERW arguments);
@@ -415,7 +444,7 @@ Prepare a thread in the current process without starting entry. Failure permits 
 
 **See Also:** [cattr_thread_start](#cattr_thread_start), [cattr_thread_free](#cattr_thread_free)
 
-### cattr_thread_current
+#### cattr_thread_current
 
 ```c
 CATALYST_RESULT cattr_thread_current(CATTRLIB_THREAD* thread, CATTRLIB_PROCESS* process);
@@ -443,7 +472,7 @@ Capture the current native thread without starting execution or owning its nativ
 | `0x91050300` | `ERROR_ALLOCATION_FAILED`: Allocation failed | Allocate capture state | — |
 | `0x00050400` | `SUCCESS` | Capture identity | — |
 
-### cattr_thread_start
+#### cattr_thread_start
 
 ```c
 CATALYST_RESULT cattr_thread_start(CATTRLIB_THREAD* thread);
@@ -472,7 +501,7 @@ Start an unstarted created Thread. Native identity is published before entry can
 | `0x91060200` | `ERROR_ALLOCATION_FAILED`: Native resources unavailable | Start native thread | — |
 | `0x00060300` | `SUCCESS` | Publish execution | — |
 
-### cattr_thread_wait
+#### cattr_thread_wait
 
 ```c
 CATALYST_RESULT cattr_thread_wait(CATTRLIB_THREAD* thread);
@@ -502,7 +531,7 @@ Wait indefinitely from another thread until execution completes. Repeat join is 
 | `0x91070300` | `ERROR_ALLOCATION_FAILED`: Native resources unavailable | Join native thread | — |
 | `0x00070400` | `SUCCESS` | Record completion | — |
 
-### cattr_thread_equals
+#### cattr_thread_equals
 
 ```c
 CATALYST_BOOL cattr_thread_equals(const CATTRLIB_THREAD* thread1, const CATTRLIB_THREAD* thread2);
@@ -519,7 +548,7 @@ Identical state records compare equal. Otherwise processes must match and both r
 
 **Returns:** `CATALYST_TRUE` for equal identities; otherwise `CATALYST_FALSE`.
 
-### cattr_thread_free
+#### cattr_thread_free
 
 ```c
 CATALYST_RESULT cattr_thread_free(CATTRLIB_THREAD* thread);
@@ -549,7 +578,9 @@ Release a captured, unstarted, joined or failed thread. Started threads must be 
 | `0x91090300` | `ERROR_ALLOCATION_FAILED`: Native resources unavailable | Release thread state | — |
 | `0x00090500` | `SUCCESS` | Clear ownership | — |
 
-### cattr_dispatcher_create
+### Dispatcher
+
+#### cattr_dispatcher_create
 
 ```c
 CATALYST_RESULT cattr_dispatcher_create(CATTRLIB_DISPATCHER* dispatcher, CATTRLIB_THREAD* thread, CATMMLIB_POINTER (*rule)(const CATRLLIB_SET*), CATALYST_NUINT capacity);
@@ -607,7 +638,7 @@ A custom rule receives a nonempty Set of opaque invocation references under the 
 
 **See Also:** [CATRLLIB_POOL](../catrllib/index.md#catrllib_pool), [CATRLLIB_QUEUE](../catrllib/index.md#catrllib_queue), [CATRLLIB_SET](../catrllib/index.md#catrllib_set), [cattr_dispatcher_inspect](#cattr_dispatcher_inspect)
 
-### cattr_dispatcher_submit
+#### cattr_dispatcher_submit
 
 ```c
 CATALYST_RESULT cattr_dispatcher_submit(CATTRLIB_DISPATCHER* dispatcher, CATTRLIB_POINTERX operation, CATMMLIB_POINTERW arguments, CATALYST_BOOL wait, CATALYST_NUINT timeout);
@@ -664,7 +695,7 @@ Timeout covers admission and the pending interval, excluding monitor acquisition
 
 **See Also:** [cattr_dispatcher_poll](#cattr_dispatcher_poll), [cattr_dispatcher_close](#cattr_dispatcher_close)
 
-### cattr_dispatcher_inspect
+#### cattr_dispatcher_inspect
 
 ```c
 void cattr_dispatcher_inspect(CATMMLIB_POINTER submission, CATTRLIB_POINTERX* operation, CATMMLIB_POINTERW* arguments);
@@ -680,7 +711,7 @@ Retrieve the executable reference and borrowed argument pointer of an opaque inv
 
 **C++ equivalent:** `catalyst::dispatcher_inspect`.
 
-### cattr_dispatcher_count
+#### cattr_dispatcher_count
 
 ```c
 CATALYST_NUINT cattr_dispatcher_count(const CATTRLIB_DISPATCHER* dispatcher);
@@ -696,7 +727,7 @@ Retrieve a synchronized snapshot of pending membership, excluding running, compl
 
 **Returns:** Number of pending invocations, including zero.
 
-### cattr_dispatcher_wait
+#### cattr_dispatcher_wait
 
 ```c
 CATALYST_RESULT cattr_dispatcher_wait(CATTRLIB_DISPATCHER* dispatcher, CATALYST_NUINT timeout);
@@ -728,7 +759,7 @@ Wait until pending work exists or admission closes. Only the associated thread m
 | `0x890D0300` | `ERROR_INTERRUPTED`: Dispatcher closed | Observe closure | — |
 | `0x000D0400` | `SUCCESS` | Report availability | — |
 
-### cattr_dispatcher_poll
+#### cattr_dispatcher_poll
 
 ```c
 CATALYST_RESULT cattr_dispatcher_poll(CATTRLIB_DISPATCHER* dispatcher);
@@ -755,7 +786,7 @@ On the associated thread, select and remove one pending invocation under the mon
 | `0x820E0500` | `ERROR_INVALID_STATE`: Rule did not select a member | Validate selected member | — |
 | `0x000E0600` | `SUCCESS` | Execute selected invocation | — |
 
-### cattr_dispatcher_close
+#### cattr_dispatcher_close
 
 ```c
 CATALYST_RESULT cattr_dispatcher_close(CATTRLIB_DISPATCHER* dispatcher);
@@ -778,7 +809,7 @@ Close admission, cancel pending work and wake waiters. Running callbacks continu
 | `0x010F0100` | `SUCCESS_NOOP`: Already closed | Keep closed state | — |
 | `0x000F0200` | `SUCCESS` | Close and notify | — |
 
-### cattr_dispatcher_free
+#### cattr_dispatcher_free
 
 ```c
 CATALYST_RESULT cattr_dispatcher_free(CATTRLIB_DISPATCHER* dispatcher);
