@@ -85,7 +85,7 @@ static UTF8_CODE_UNIT cv_prefix(BYTE radix, BOOL upper) {
 
 static BOOL cv_integer_format(CATCVLIB_FORMAT format) {
     if ((format & CATCVLIB_FORMAT_NOTATION_MASK) != CATCVLIB_FORMAT_GENERAL || (format & CATCVLIB_FORMAT_TRAILING_ZEROS) != 0) return FALSE;
-    if ((format & CATCVLIB_FORMAT_RADIX_PREFIX) != 0 && cv_radix(format) == 10) return FALSE;
+    if ((format & CATCVLIB_FORMAT_RADIX_PREFIX) != 0 && (format & CATCVLIB_FORMAT_RADIX_MASK) == CATCVLIB_FORMAT_DECIMAL) return FALSE;
     return TRUE;
 }
 
@@ -96,36 +96,36 @@ static STATUS_CODE cv_integer_digits(UTF8 utf8, U bound, U* magnitude) {
     if (digit >= Radix) return STATUS_CODE_ERROR_MALFORMED_INPUT;
     U value = (U) digit;
     ++utf8;
-    BOOL overflow = value > bound ? TRUE : FALSE;
     if (*utf8 != cv_nul) {
         digit = Radix == 10 ? cv_decimal_digit(*utf8) : cv_digit(*utf8);
         if (digit >= Radix) return STATUS_CODE_ERROR_MALFORMED_INPUT;
+        /* Two digits in any supported radix fit in a byte, even for a nibble destination. */
+        value = (U) ((U) (value * (U) Radix) + (U) digit);
+        ++utf8;
         U quotient = (U) (bound / (U) Radix);
         U remainder = (U) (bound % (U) Radix);
-        for (;;) {
-            if (overflow || value > quotient || (value == quotient && (U) digit > remainder)) {
-                overflow = TRUE;
+        while (*utf8 != cv_nul) {
+            digit = Radix == 10 ? cv_decimal_digit(*utf8) : cv_digit(*utf8);
+            if (digit >= Radix) return STATUS_CODE_ERROR_MALFORMED_INPUT;
+            if (value > quotient || (value == quotient && (U) digit > remainder)) {
                 while (*++utf8 != cv_nul) {
                     digit = Radix == 10 ? cv_decimal_digit(*utf8) : cv_digit(*utf8);
                     if (digit >= Radix) return STATUS_CODE_ERROR_MALFORMED_INPUT;
                 }
-                break;
+                return STATUS_CODE_ERROR;
             }
             value = (U) ((U) (value * (U) Radix) + (U) digit);
             ++utf8;
-            if (*utf8 == cv_nul) break;
-            digit = Radix == 10 ? cv_decimal_digit(*utf8) : cv_digit(*utf8);
-            if (digit >= Radix) return STATUS_CODE_ERROR_MALFORMED_INPUT;
         }
     }
-    if (overflow) return STATUS_CODE_ERROR;
+    if (value > bound) return STATUS_CODE_ERROR;
     *magnitude = value;
     return STATUS_CODE_SUCCESS;
 }
 
 /* The limit is the largest permitted magnitude, not necessarily the type maximum. */
 template<typename U>
-static STATUS_CODE cv_integer_parse(UTF8 utf8, CATCVLIB_FORMAT format, U limit, U negative_limit, BOOL signed_value, U* magnitude, BOOL* negative) {
+static STATUS_CODE cv_integer_parse_formatted(UTF8 utf8, CATCVLIB_FORMAT format, U limit, U negative_limit, BOOL signed_value, U* magnitude, BOOL* negative) {
     if (!cv_integer_format(format)) return STATUS_CODE_ERROR_INVALID_ARGUMENT;
     BOOL neg = *utf8 == cv_minus ? TRUE : FALSE;
     if (neg || *utf8 == cv_plus) {
@@ -147,6 +147,15 @@ static STATUS_CODE cv_integer_parse(UTF8 utf8, CATCVLIB_FORMAT format, U limit, 
         case 16: return cv_integer_digits<U, 16>(utf8, bound, magnitude);
         default: return cv_integer_digits<U, 10>(utf8, bound, magnitude);
     }
+}
+
+template<typename U>
+static STATUS_CODE cv_integer_parse(UTF8 utf8, CATCVLIB_FORMAT format, U limit, U negative_limit, BOOL signed_value, U* magnitude, BOOL* negative) {
+    if (format == CATCVLIB_FORMAT_DEFAULT && cv_decimal_digit(*utf8) < 10) {
+        *negative = FALSE;
+        return cv_integer_digits<U, 10>(utf8, limit, magnitude);
+    }
+    return cv_integer_parse_formatted(utf8, format, limit, negative_limit, signed_value, magnitude, negative);
 }
 
 /* Form the magnitude without negating the minimum signed value. */
@@ -175,29 +184,50 @@ static U cv_quotient(U value, BYTE radix, BYTE* digit) {
 template<typename U, BYTE Radix>
 static STATUS_CODE cv_integer_write_digits(U value, BOOL negative, CATCVLIB_FORMAT format, NUINT precision, UTF8W utf8w, NUINT capacity) {
     BOOL upper = (format & CATCVLIB_FORMAT_UPPERCASE) != 0 ? TRUE : FALSE;
-    BOOL prefix = (format & CATCVLIB_FORMAT_RADIX_PREFIX) != 0 ? TRUE : FALSE;
+    BOOL prefix = Radix != 10 && (format & CATCVLIB_FORMAT_RADIX_PREFIX) != 0 ? TRUE : FALSE;
     BOOL sign = negative || (format & CATCVLIB_FORMAT_POSITIVE_SIGN) != 0 ? TRUE : FALSE;
     BYTE overhead = (BYTE) (1 + (sign ? 1 : 0) + (prefix ? 2 : 0));
     if (capacity <= (NUINT) overhead || precision > (NUINT) (capacity - (NUINT) overhead)) return STATUS_CODE_ERROR_BUFFER_OVERFLOW;
     UTF8_CODE_UNIT units[sizeof(U) * 8];
-    BYTE digits = 0;
-    do {
-        BYTE digit;
-        value = cv_quotient(value, Radix, &digit);
-        units[digits++] = cv_digit_unit(digit, upper);
-    } while (value != (U) 0);
-    NUINT width = precision > (NUINT) digits ? precision : (NUINT) digits;
-    if (width > (NUINT) (capacity - (NUINT) overhead)) return STATUS_CODE_ERROR_BUFFER_OVERFLOW;
+    BYTE digits;
+    U hundreds = 0;
+    if (Radix == 10 && sizeof(U) <= 2) {
+        hundreds = (U) (value / (U) 100);
+        if (hundreds == (U) 0) digits = value < (U) 10 ? 1 : 2;
+        else if (hundreds < (U) 10) digits = 3;
+        else digits = hundreds < (U) 100 ? 4 : 5;
+    } else if (Radix == 16 && sizeof(U) == 1) {
+        digits = value < (U) 16 ? 1 : 2;
+    } else {
+        digits = 0;
+        do {
+            BYTE digit;
+            value = cv_quotient(value, Radix, &digit);
+            units[digits++] = cv_digit_unit(digit, upper);
+        } while (value != (U) 0);
+    }
+    if ((NUINT) digits > (NUINT) (capacity - (NUINT) overhead)) return STATUS_CODE_ERROR_BUFFER_OVERFLOW;
     if (sign) *utf8w++ = negative ? cv_minus : cv_plus;
     if (prefix) {
         *utf8w++ = cv_zero;
         *utf8w++ = cv_prefix(Radix, upper);
     }
-    while (width > (NUINT) digits) {
+    while (precision > (NUINT) digits) {
         *utf8w++ = cv_zero;
-        --width;
+        --precision;
     }
-    while (digits != 0) *utf8w++ = units[--digits];
+    if (Radix == 10 && sizeof(U) <= 2) {
+        if (digits >= 5) *utf8w++ = (UTF8_CODE_UNIT) (cv_zero + (BYTE) (hundreds / (U) 100));
+        if (digits >= 4) *utf8w++ = (UTF8_CODE_UNIT) (cv_zero + (BYTE) ((hundreds / (U) 10) % (U) 10));
+        if (digits >= 3) *utf8w++ = (UTF8_CODE_UNIT) (cv_zero + (BYTE) (hundreds % (U) 10));
+        if (digits >= 2) *utf8w++ = (UTF8_CODE_UNIT) (cv_zero + (BYTE) ((value / (U) 10) % (U) 10));
+        *utf8w++ = (UTF8_CODE_UNIT) (cv_zero + (BYTE) (value % (U) 10));
+    } else if (Radix == 16 && sizeof(U) == 1) {
+        if (digits == 2) *utf8w++ = cv_digit_unit((BYTE) (value >> 4), upper);
+        *utf8w++ = cv_digit_unit((BYTE) (value & (U) 15), upper);
+    } else {
+        while (digits != 0) *utf8w++ = units[--digits];
+    }
     *utf8w = cv_nul;
     return STATUS_CODE_SUCCESS;
 }
@@ -276,8 +306,10 @@ CATALYST_RESULT catcv_utf8_to_bit(CATALYST_UTF8 utf8, CATALYST_BIT* value) {
 }
 
 CATALYST_RESULT catcv_bit_to_utf8(CATALYST_BIT value, CATALYST_UTF8W utf8w, CATALYST_NUINT capacity) {
-    if (value > CATALYST_BIT_MAX) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x02, 0x01, 0);
-    if (capacity < (NUINT) 2) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x02, 0x02, 0);
+    if (value > CATALYST_BIT_MAX || capacity < (NUINT) 2) {
+        if (value > CATALYST_BIT_MAX) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x02, 0x01, 0);
+        return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x02, 0x02, 0);
+    }
     utf8w[0] = (UTF8_CODE_UNIT) (cv_zero + value);
     utf8w[1] = cv_nul;
     return RESULT(STATUS_CODE_SUCCESS, 0x02, 0x03, 0);
@@ -535,21 +567,25 @@ CATALYST_RESULT catcv_bytes_to_hex(const CATALYST_BYTE* bytes, CATALYST_NUINT le
 }
 
 CATALYST_RESULT catcv_hex_to_bytes(CATALYST_UTF8 utf8, CATALYST_BYTE* bytes, CATALYST_NUINT capacity, CATALYST_NUINT* produced) {
-    NUINT count = 0;
-    UTF8 cursor = utf8;
-    while (*cursor != cv_nul) {
-        if (cv_digit(*cursor++) >= 16) return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x20, 0x01, 0);
-        if (cv_digit(*cursor) >= 16) return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x20, 0x02, 0);
-        ++cursor;
-        ++count;
+    if (*utf8 == cv_nul) {
+        *produced = 0;
+    } else {
+        NUINT count = 0;
+        UTF8 cursor = utf8;
+        do {
+            if (cv_digit(*cursor++) >= 16) return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x20, 0x01, 0);
+            if (cv_digit(*cursor) >= 16) return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x20, 0x02, 0);
+            ++cursor;
+            ++count;
+        } while (*cursor != cv_nul);
+        if (count > capacity) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x20, 0x03, 0);
+        do {
+            BYTE high = cv_digit(*utf8++);
+            BYTE low = cv_digit(*utf8++);
+            *bytes++ = (BYTE) ((BYTE) (high << 4) | low);
+        } while (utf8 != cursor);
+        *produced = count;
     }
-    if (count > capacity) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x20, 0x03, 0);
-    while (utf8 != cursor) {
-        BYTE high = cv_digit(*utf8++);
-        BYTE low = cv_digit(*utf8++);
-        *bytes++ = (BYTE) ((BYTE) (high << 4) | low);
-    }
-    *produced = count;
     return RESULT(STATUS_CODE_SUCCESS, 0x20, 0x04, 0);
 }
 
@@ -613,15 +649,17 @@ static BYTE cv_base64_group(UTF8* input, BYTE* a, BYTE* b, BYTE* c, BYTE* d) {
 }
 
 CATALYST_RESULT catcv_base64_to_bytes(CATALYST_UTF8 utf8, CATALYST_BYTE* bytes, CATALYST_NUINT capacity, CATALYST_NUINT* produced) {
-    NUINT count = 0;
-    UTF8 cursor = utf8;
-    if (*cursor != cv_nul) {
+    if (*utf8 == cv_nul) {
+        *produced = 0;
+    } else {
+        NUINT count = 0;
+        UTF8 cursor = utf8;
         BYTE a, b, c, d;
-        while (*cursor != cv_nul) {
+        do {
             BYTE amount = cv_base64_group(&cursor, &a, &b, &c, &d);
             if (amount == 0) return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, 0x22, 0x01, 0);
             count = (NUINT) (count + (NUINT) amount);
-        }
+        } while (*cursor != cv_nul);
         if (count > capacity) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x22, 0x02, 0);
         cursor = utf8;
         NUINT remaining = count;
@@ -644,8 +682,8 @@ CATALYST_RESULT catcv_base64_to_bytes(CATALYST_UTF8 utf8, CATALYST_BYTE* bytes, 
                 *bytes++ = (BYTE) ((BYTE) ((b & (BYTE) 15) << 4) | (BYTE) (c >> 2));
             }
         }
+        *produced = count;
     }
-    *produced = count;
     return RESULT(STATUS_CODE_SUCCESS, 0x22, 0x03, 0);
 }
 
@@ -668,7 +706,23 @@ struct CV_REAL_SPEC {
     BYTE roundtrip_digits;
 };
 
+#if CATALYST_SUPPORTS_64BIT
+typedef ULONG CV_WIDE;
+static const CV_WIDE cv_wide_max = CATALYST_ULONG_MAX;
+#elif CATALYST_SUPPORTS_32BIT
+typedef UINT CV_WIDE;
+static const CV_WIDE cv_wide_max = CATALYST_UINT_MAX;
+#elif CATALYST_SUPPORTS_16BIT
+typedef USHORT CV_WIDE;
+static const CV_WIDE cv_wide_max = CATALYST_USHORT_MAX;
+#else
+typedef BYTE CV_WIDE;
+static const CV_WIDE cv_wide_max = CATALYST_BYTE_MAX;
+#endif
+
 struct CV_REAL_INPUT {
+    CV_WIDE coefficient;
+    BYTE digits;
     UTF8 first;
     UTF8 end;
     NINT point;
@@ -762,23 +816,42 @@ static STATUS_CODE cv_read_real(UTF8 input, NINT limit, CV_REAL_INPUT* value) {
     NUINT before = 0;
     NUINT leading = 0;
     value->first = 0;
-    while (*input != cv_nul && *input != cv_lower_e && *input != cv_upper_e) {
-        if (*input == cv_dot && !dot) {
-            dot = TRUE;
-        } else {
-            BYTE digit = cv_decimal_digit(*input);
-            if (digit >= 10) return STATUS_CODE_ERROR_MALFORMED_INPUT;
+    CV_WIDE coefficient = 0;
+    BYTE digits = 0;
+    const CV_WIDE limit10 = (CV_WIDE) (cv_wide_max / (CV_WIDE) 10);
+    for (;;) {
+        BYTE digit = cv_decimal_digit(*input);
+        if (digit < 10) {
             any = TRUE;
             if (!dot) ++before;
             if (value->first == 0) {
                 if (digit == 0) ++leading;
                 else value->first = input;
             }
+            if (value->first != 0) {
+                if (coefficient < limit10 || (coefficient == limit10 && digit <= (BYTE) (cv_wide_max % (CV_WIDE) 10))) {
+                    coefficient = (CV_WIDE) (coefficient * (CV_WIDE) 10 + (CV_WIDE) digit);
+                    ++digits;
+                } else if (digit != 0) {
+                    coefficient = cv_wide_max;
+                    digits = (BYTE) 0xFF;
+                }
+            }
+        } else if (*input == cv_dot && !dot) {
+            dot = TRUE;
+        } else {
+            break;
         }
         ++input;
     }
-    if (!any) return STATUS_CODE_ERROR_MALFORMED_INPUT;
+    if (!any || (*input != cv_nul && *input != cv_lower_e && *input != cv_upper_e)) return STATUS_CODE_ERROR_MALFORMED_INPUT;
     value->end = input;
+    value->coefficient = coefficient;
+    value->digits = digits;
+    if (*input == cv_nul && leading == 0 && before <= (NUINT) limit) {
+        value->point = (NINT) before;
+        return STATUS_CODE_SUCCESS;
+    }
     NUINT exponent = 0;
     BYTE high = 0;
     BOOL negative = FALSE;
@@ -919,7 +992,6 @@ static void cv_decimal_trim(CV_DECIMAL<Capacity>* decimal) {
 
 #if (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT) && TARGET_SIZEOF_VOID_P > 1
 #if CATALYST_SUPPORTS_64BIT
-typedef ULONG CV_WIDE;
 static const BYTE cv_binary_limb_bits = 32;
 static const BYTE cv_decimal_chunk_digits = 9;
 static const CV_WIDE cv_decimal_base = (CV_WIDE) 1000000000;
@@ -927,7 +999,6 @@ static const BYTE cv_power2_step = 32;
 static const BYTE cv_power5_step = 13;
 static const CV_WIDE cv_power5_factor = (CV_WIDE) 1220703125;
 #else
-typedef UINT CV_WIDE;
 static const BYTE cv_binary_limb_bits = 16;
 static const BYTE cv_decimal_chunk_digits = 4;
 static const CV_WIDE cv_decimal_base = (CV_WIDE) 10000;
@@ -937,6 +1008,17 @@ static const CV_WIDE cv_power5_factor = (CV_WIDE) 390625;
 #endif
 static const CV_WIDE cv_binary_base = (CV_WIDE) ((CV_WIDE) 1 << cv_binary_limb_bits);
 static const CV_WIDE cv_binary_mask = (CV_WIDE) (cv_binary_base - (CV_WIDE) 1);
+
+static CV_WIDE cv_significand(const BYTE* bits, const CV_REAL_SPEC* spec, NUINT exponent) {
+    CV_WIDE significand = 0;
+    BYTE i = spec->bytes;
+    while (i != 0) {
+        --i;
+        significand = (CV_WIDE) ((significand << 8) | (CV_WIDE) bits[i]);
+    }
+    CV_WIDE implicit = (CV_WIDE) ((CV_WIDE) 1 << spec->fraction);
+    return (CV_WIDE) ((significand & (CV_WIDE) (implicit - (CV_WIDE) 1)) | (exponent != 0 ? implicit : (CV_WIDE) 0));
+}
 
 /* The decimal radix and each multiplier bound the intermediate product to CV_WIDE. */
 static void cv_chunk_multiply(CV_WIDE* chunks, NUINT* length, CV_WIDE multiplier, CV_WIDE carry) {
@@ -962,14 +1044,7 @@ static void cv_exact_decimal(const BYTE* bits, const CV_REAL_SPEC* spec, BOOL mi
     NUINT length = 0;
     NUINT bias = (NUINT) (spec->bias + (NUINT) spec->fraction + (midpoint ? (NUINT) 1 : (NUINT) 0));
     if (spec->bytes <= sizeof(CV_WIDE)) {
-        CV_WIDE significand = 0;
-        BYTE i = spec->bytes;
-        while (i != 0) {
-            --i;
-            significand = (CV_WIDE) ((significand << 8) | (CV_WIDE) bits[i]);
-        }
-        CV_WIDE implicit = (CV_WIDE) ((CV_WIDE) 1 << spec->fraction);
-        significand = (CV_WIDE) ((significand & (CV_WIDE) (implicit - (CV_WIDE) 1)) | (exponent != 0 ? implicit : (CV_WIDE) 0));
+        CV_WIDE significand = cv_significand(bits, spec, exponent);
         if (midpoint) significand = (CV_WIDE) ((significand << 1) | (CV_WIDE) 1);
         if (exponent == 0) exponent = 1;
         if (significand != 0) {
@@ -1188,49 +1263,45 @@ static BOOL cv_scaled_real(U numerator, NUINT significant, NINT point, const CV_
 }
 
 
-template<typename U>
-static BOOL cv_fast_real(const CV_REAL_INPUT* input, const CV_REAL_SPEC* spec, U maximum, BYTE* bits) {
-    UTF8 cursor = input->first;
-    UTF8 last = cursor;
-    NUINT count = 0;
-    NUINT significant = 0;
-    while (cursor != input->end) {
-        if (*cursor != cv_dot) {
-            ++count;
-            if (*cursor != cv_zero) {
-                significant = count;
-                last = cursor;
-            }
-        }
-        ++cursor;
+#if CATALYST_SUPPORTS_64BIT && TARGET_SIZEOF_VOID_P > 1
+/* Bound the value in subnormal units using the two fixed-point neighbors of the decimal scale. */
+static BOOL cv_small_subnormal(const CV_REAL_INPUT* input, const CV_REAL_SPEC* spec, BYTE* bits) {
+    static const ULONG powers[] = { 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000 };
+    NINT shift = (NINT) (input->point - (NINT) input->digits + (spec->bytes == 4 ? (NINT) 45 : (NINT) 324));
+    if (shift < -9 || shift > 9 || input->coefficient > (ULONG) 0xFFFFFFFFUL) return FALSE;
+    ULONG coefficient = input->coefficient;
+    ULONG divisor = 1;
+    if (shift > 0) {
+        coefficient = (ULONG) (coefficient * powers[shift]);
+        if (coefficient > (ULONG) 0xFFFFFFFFUL) return FALSE;
+    } else if (shift < 0) {
+        divisor = powers[-shift];
     }
-    if (significant > (NUINT) 20) return FALSE;
-    U numerator = 0;
-    U limit = (U) (maximum / (U) 10);
-    U tail = (U) (maximum % (U) 10);
-    cursor = input->first;
-    for (;;) {
-        if (*cursor != cv_dot) {
-            U digit = (U) cv_decimal_digit(*cursor);
-            if (numerator > limit || (numerator == limit && digit > tail)) return FALSE;
-            numerator = (U) ((U) (numerator * (U) 10) + digit);
-        }
-        if (cursor == last) break;
-        ++cursor;
+    /* floor(2^(149+32) / 10^45) and floor(2^(1074+32) / 10^324). */
+    ULONG factor = spec->bytes == 4 ? (ULONG) 3064991081UL : (ULONG) 869311058UL;
+    ULONG lower = (ULONG) (coefficient * factor + (divisor << 31));
+    ULONG upper = (ULONG) (lower + coefficient);
+    ULONG rounded = (ULONG) (lower >> 32);
+    ULONG ceiling = (ULONG) (upper >> 32);
+    if (divisor != 1) {
+        rounded = (ULONG) (rounded / divisor);
+        ceiling = (ULONG) (ceiling / divisor);
     }
-    return cv_scaled_real(numerator, significant, input->point, spec, maximum, bits);
+    if (rounded != ceiling || rounded == 0 || (spec->bytes == 4 && rounded >= ((ULONG) 1 << 23))) return FALSE;
+    for (BYTE i = 0; i < 4; ++i) {
+        bits[i] = (BYTE) (rounded & (ULONG) 0xFF);
+        rounded = (ULONG) (rounded >> 8);
+    }
+    return TRUE;
 }
+#endif
 
 static BOOL cv_bounded_real(const CV_REAL_INPUT* input, const CV_REAL_SPEC* spec, BYTE* bits) {
-#if CATALYST_SUPPORTS_64BIT
-    return cv_fast_real<ULONG>(input, spec, CATALYST_ULONG_MAX, bits);
-#elif CATALYST_SUPPORTS_32BIT
-    return cv_fast_real<UINT>(input, spec, CATALYST_UINT_MAX, bits);
-#elif CATALYST_SUPPORTS_16BIT
-    return cv_fast_real<USHORT>(input, spec, CATALYST_USHORT_MAX, bits);
-#else
-    return cv_fast_real<BYTE>(input, spec, CATALYST_BYTE_MAX, bits);
+    if (input->digits == (BYTE) 0xFF) return FALSE;
+#if CATALYST_SUPPORTS_64BIT && TARGET_SIZEOF_VOID_P > 1
+    if (input->point < (spec->bytes == 4 ? (NINT) -37 : (NINT) -307)) return cv_small_subnormal(input, spec, bits);
 #endif
+    return cv_scaled_real(input->coefficient, input->digits, input->point, spec, cv_wide_max, bits);
 }
 
 #if (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT) && TARGET_SIZEOF_VOID_P > 1
@@ -1561,24 +1632,60 @@ static void cv_prefix_decimal(const CV_DECIMAL<Capacity>* decimal, BYTE keep, BO
     cv_decimal_trim(candidate);
 }
 
+#if (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT) && TARGET_SIZEOF_VOID_P > 1
+/* At k decimal places x * 10^k = significand * 5^k / 2^(shift-k). Try the coarsest grid first. */
+template<NUINT Capacity>
+static BOOL cv_short_decimal(const BYTE* bits, const CV_REAL_SPEC* spec, CV_DECIMAL<Capacity>* decimal) {
+    NUINT exponent = cv_exponent(bits, spec);
+    NUINT bias = (NUINT) (spec->bias + (NUINT) spec->fraction);
+    if (spec->bytes > sizeof(CV_WIDE) || exponent == 0 || exponent > bias || (NUINT) (bias - exponent) >= (NUINT) (cv_binary_limb_bits * (BYTE) 2)) return FALSE;
+    BYTE shift = (BYTE) (bias - exponent);
+    CV_WIDE numerator = cv_significand(bits, spec, exponent);
+    BYTE lower_shift = exponent > 1 && numerator == ((CV_WIDE) 1 << spec->fraction) ? (BYTE) 2 : (BYTE) 1;
+    CV_WIDE scale = 1;
+    NINT places = 0;
+    for (;;) {
+        CV_WIDE unit = (CV_WIDE) ((CV_WIDE) 1 << shift);
+        CV_WIDE below = (CV_WIDE) (numerator & (CV_WIDE) (unit - (CV_WIDE) 1));
+        CV_WIDE above = (CV_WIDE) (unit - below);
+        /* The half-ULP bounds have odd numerators, so an integer distance cannot tie either bound. */
+        BOOL down = below <= (scale >> lower_shift) ? TRUE : FALSE;
+        BOOL up = above <= (scale >> 1) ? TRUE : FALSE;
+        if (down || up) {
+            CV_WIDE coefficient = (CV_WIDE) (numerator >> shift);
+            if (up && (!down || above < below || (above == below && (coefficient & (CV_WIDE) 1) != 0))) ++coefficient;
+            decimal->length = 0;
+            do {
+                decimal->digits[decimal->length++] = (BYTE) (coefficient % (CV_WIDE) 10);
+                coefficient = (CV_WIDE) (coefficient / (CV_WIDE) 10);
+            } while (coefficient != 0);
+            decimal->point = (NINT) ((NINT) decimal->length - places);
+            cv_decimal_trim(decimal);
+            return TRUE;
+        }
+        if (numerator > (CV_WIDE) (cv_wide_max / (CV_WIDE) 5)) return FALSE;
+        numerator = (CV_WIDE) (numerator * (CV_WIDE) 5);
+        scale = (CV_WIDE) (scale * (CV_WIDE) 5);
+        --shift;
+        ++places;
+    }
+}
+#endif
+
 /* A shortest representation lies inside the two exact rounding midpoints, not merely near x. */
 template<NUINT Capacity>
 static void cv_shortest(BYTE* bits, const CV_REAL_SPEC* spec, CV_DECIMAL<Capacity>* decimal) {
     CV_DECIMAL_BOUND lower, upper;
     BOOL inclusive = (bits[0] & (BYTE) 1) == 0 ? TRUE : FALSE;
 #if (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT) && TARGET_SIZEOF_VOID_P > 1
+    if (cv_short_decimal(bits, spec, decimal)) return;
     cv_exact_decimal(bits, spec, FALSE, decimal);
     if (decimal->length == (NUINT) 1) return;
     if (spec->bytes <= sizeof(CV_WIDE)) {
         CV_DECIMAL<18> candidate;
         cv_prefix_decimal(decimal, 1, cv_round_up(decimal, (NUINT) 1), &candidate);
         BYTE converted[8] = { 0 };
-#if CATALYST_SUPPORTS_64BIT
-        const CV_WIDE maximum = CATALYST_ULONG_MAX;
-#else
-        const CV_WIDE maximum = CATALYST_UINT_MAX;
-#endif
-        if (cv_scaled_real((CV_WIDE) candidate.digits[0], (NUINT) 1, candidate.point, spec, maximum, converted)) {
+        if (cv_scaled_real((CV_WIDE) candidate.digits[0], (NUINT) 1, candidate.point, spec, cv_wide_max, converted)) {
             BYTE i = 0;
             while (i < spec->bytes && converted[i] == bits[i]) ++i;
             if (i == spec->bytes) {
