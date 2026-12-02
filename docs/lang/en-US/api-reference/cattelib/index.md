@@ -12,10 +12,9 @@ Provides encoding, decoding, length, and conversion operations for ASCII, Window
 ## Contents
 
 - [Usage Notes](#usage-notes)
-- [Macro Summary](#macro-summary)
-- [Function Summary](#function-summary)
-- [Macro Details](#macro-details)
-- [Function Details](#function-details)
+- [Summary](#summary)
+- [Macros](#macros)
+- [Functions](#functions)
 
 ## Usage Notes
 
@@ -27,15 +26,13 @@ UTF-8 and UTF-16LE source strings skip only an initial BOM (EF BB BF or code-uni
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
-## Macro Summary
+## Summary
 
-| Constant | Description |
+| Macro | Description |
 | --- | --- |
 | [`CATTELIB_API`](#cattelib_api) | Export/import annotation. |
 
-## Function Summary
-
-### ASCII
+**ASCII**
 
 | Function | Description |
 | --- | --- |
@@ -43,7 +40,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catte_ascii_decode`](#catte_ascii_decode) | Decodes a single ASCII code unit into a codepoint. |
 | [`catte_ascii_length`](#catte_ascii_length) | Counts the code units in a null-terminated ASCII string, excluding the terminator. |
 
-### Windows-1252
+**Windows-1252**
 
 | Function | Description |
 | --- | --- |
@@ -51,7 +48,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catte_cp1252_decode`](#catte_cp1252_decode) | Decodes one Windows-1252 code unit. |
 | [`catte_cp1252_length`](#catte_cp1252_length) | Counts the code units in a null-terminated Windows-1252 string, excluding the terminator. |
 
-### UTF-8
+**UTF-8**
 
 | Function | Description |
 | --- | --- |
@@ -59,7 +56,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catte_utf8_decode`](#catte_utf8_decode) | Decodes one Unicode scalar from UTF-8 and reports the number of code units consumed (1–4). |
 | [`catte_utf8_length`](#catte_utf8_length) | Counts Unicode scalars in a null-terminated UTF-8 string, excluding the terminator and any leading BOM. |
 
-### UTF-16LE
+**UTF-16LE**
 
 | Function | Description |
 | --- | --- |
@@ -67,7 +64,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catte_utf16le_decode`](#catte_utf16le_decode) | Decodes one Unicode scalar from UTF-16LE and reports the number of code units consumed (1 or 2). |
 | [`catte_utf16le_length`](#catte_utf16le_length) | Counts Unicode scalars in a null-terminated UTF-16LE string, excluding the terminator and any leading BOM. |
 
-### String conversions
+**String conversions**
 
 | Function | Description |
 | --- | --- |
@@ -84,13 +81,13 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catte_utf16le_to_cp1252`](#catte_utf16le_to_cp1252) | Converts a null-terminated UTF-16LE string to Windows-1252. |
 | [`catte_utf16le_to_utf8`](#catte_utf16le_to_utf8) | Converts a null-terminated UTF-16LE string to UTF-8. |
 
-## Macro Details
+## Macros
 
 ### CATTELIB_API
 
 On Windows/Cygwin, expands to `__declspec(dllexport)` with `CATTELIB_EXPORTS`, or `__declspec(dllimport)` with `CATTELIB_USE_DLL`. Otherwise empty.
 
-## Function Details
+## Functions
 
 ### ASCII
 

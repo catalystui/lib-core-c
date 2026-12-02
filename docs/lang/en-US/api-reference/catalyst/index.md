@@ -11,14 +11,13 @@ Provides the foundational numeric types, text representations, and operation res
 ## Contents
 
 - [Usage Notes](#usage-notes)
-- [Type Summary](#type-summary)
-- [Constant Summary](#constant-summary)
-- [Function Summary](#function-summary)
-- [Type Details](#type-details)
-- [Constant Details](#constant-details)
-- [Function Details](#function-details)
-- [C++ Member Details](#c-member-details)
+- [Summary](#summary)
+- [Types](#types)
+- [Constants](#constants)
+- [Functions](#functions)
+- [C++ Members](#c-members)
 - [Target Configuration](#target-configuration)
+- [See Also](#see-also)
 
 ## Usage Notes
 
@@ -28,9 +27,9 @@ The status predicates classify status levels, including reserved values, rather 
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
-## Type Summary
+## Summary
 
-### Numerics
+**Numerics**
 
 | C Type | C++ Type | Description | Availability |
 | --- | --- | --- | --- |
@@ -50,7 +49,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATALYST_NINT`](#catalyst_nint) | `NINT` | Signed pointer-width integer. | Always |
 | [`CATALYST_NUINT`](#catalyst_nuint) | `NUINT` | Unsigned pointer-width integer. | Always |
 
-### Text Encoding
+**Text Encoding**
 
 | C Type | C++ Type | Description |
 | --- | --- | --- |
@@ -69,7 +68,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATALYST_UTF16LE`](#catalyst_utf16le) | `UTF16LE` | Read-only UTF-16LE string pointer. |
 | [`CATALYST_UTF16LEW`](#catalyst_utf16lew) | `UTF16LEW` | Writable UTF-16LE string pointer. |
 
-### Operation Status
+**Operation Status**
 
 | C Type | C++ Type | Description |
 | --- | --- | --- |
@@ -78,8 +77,6 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATALYST_OPERATION_CODE`](#catalyst_operation_code) | `OPERATION_CODE` | Identifies a distinct operation within its execution context. |
 | [`CATALYST_DETAIL_CODE`](#catalyst_detail_code) | `DETAIL_CODE` | Represents additional information about an operation. |
 | [`CATALYST_RESULT`](#catalyst_result) | `RESULT` | Contains the four ordered result bytes. |
-
-## Constant Summary
 
 | Constants | Description |
 | --- | --- |
@@ -91,9 +88,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [Result code constants](#result-code-constants) | Zero-valued C++ context, operation, and detail constants. |
 | [Target configuration](#target-configuration) | Type-availability and language-version definitions. |
 
-## Function Summary
-
-### Status Code Predicates
+**Status Code Predicates**
 
 | C Macro | C++ Function | Description |
 | --- | --- | --- |
@@ -102,7 +97,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATALYST_STATUS_CODE_IS_ERROR`](#catalyst_status_code_is_error) | [`status_code_is_error`](#status_code_is_error) | Tests whether a status belongs to the Error level. |
 | [`CATALYST_STATUS_CODE_IS_FATAL`](#catalyst_status_code_is_fatal) | [`status_code_is_fatal`](#status_code_is_fatal) | Tests whether a status belongs to the Fatal level. |
 
-### C++ Value-Type Members
+**C++ Value-Type Members**
 
 | Type | Member | Description |
 | --- | --- | --- |
@@ -128,7 +123,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`RESULT`](#result-members) | [Numeric assignment](#result-numeric-assignment) | Assigns from a supported Catalyst unsigned integer. |
 | [`RESULT`](#result-members) | [Numeric conversion](#result-numeric-conversion) | Converts to a supported Catalyst unsigned integer. |
 
-## Type Details
+## Types
 
 ### Numerics
 
@@ -640,7 +635,7 @@ A C aggregate has no automatic default initialization unless initialized by its 
 
 **C++ equivalent:** `catalyst::RESULT` publicly derives from this structure. See [RESULT members](#result-members).
 
-## Constant Details
+## Constants
 
 ### Integer limits
 
@@ -756,7 +751,7 @@ These C++ constants have no corresponding named C constants.
 | `OPERATION_CODE_NONE` | `OPERATION_CODE` | `0x00` | Default operation value; consult the reporting method for any defined meaning. |
 | `DETAIL_CODE_NONE` | `DETAIL_CODE` | `0x00` | Default detail value; zero may have a defined meaning for a particular result. |
 
-## Function Details
+## Functions
 
 ### CATALYST_STATUS_CODE_IS_SUCCESS
 
@@ -906,7 +901,7 @@ Tests whether the given status belongs to the Fatal level.
 
 **See Also:** [`CATALYST_STATUS_CODE_IS_FATAL`](#catalyst_status_code_is_fatal).
 
-## C++ Member Details
+## C++ Members
 
 Constructors and assignments do not validate codepoint, code-unit, or result semantics. Guarded Catalyst scalar conversions permit efficient numeric operations without requiring optional representations for byte-based interfaces.
 

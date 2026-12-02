@@ -12,14 +12,11 @@ Provides deterministic conversions between Catalyst numeric values, byte sequenc
 ## Contents
 
 - [Usage Notes](#usage-notes)
-- [Macro Summary](#macro-summary)
-- [Type Summary](#type-summary)
-- [Constant Summary](#constant-summary)
-- [Function Summary](#function-summary)
-- [Macro Details](#macro-details)
-- [Type Details](#type-details)
-- [Constant Details](#constant-details)
-- [Function Details](#function-details)
+- [Summary](#summary)
+- [Macros](#macros)
+- [Types](#types)
+- [Constants](#constants)
+- [Functions](#functions)
 
 ## Usage Notes
 
@@ -37,19 +34,15 @@ Real conversions use Catalyst integer arithmetic, with bounded fast paths and ex
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
-## Macro Summary
+## Summary
 
 | Macro | Description |
 | --- | --- |
 | [`CATCVLIB_API`](#catcvlib_api) | Export/import annotation. |
 
-## Type Summary
-
 | Type | Description |
 | --- | --- |
 | [`CATCVLIB_FORMAT`](#catcvlib_format) | One-byte numerical formatting representation. |
-
-## Constant Summary
 
 | Constant | Value | Description |
 | --- | --- | --- |
@@ -69,9 +62,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`CATCVLIB_FORMAT_NOTATION_MASK`](#catcvlib_format_notation_mask) | `0x0C` | Select the two notation bits. |
 | [`CATCVLIB_FORMAT_OPTIONS_MASK`](#catcvlib_format_options_mask) | `0xF0` | Select the four independent option bits. |
 
-## Function Summary
-
-### Logical values
+**Logical values**
 
 | Function | Description |
 | --- | --- |
@@ -80,7 +71,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catcv_utf8_to_bool`](#catcv_utf8_to_bool) | Convert a terminated UTF-8 representation to a boolean. |
 | [`catcv_bool_to_utf8`](#catcv_bool_to_utf8) | Convert a boolean to a terminated UTF-8 representation. |
 
-### Integers
+**Integers**
 
 | Function | Description |
 | --- | --- |
@@ -107,7 +98,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catcv_utf8_to_nuint`](#catcv_utf8_to_nuint) | Convert a terminated UTF-8 representation to a native-width unsigned integer using the specified format. |
 | [`catcv_nuint_to_utf8`](#catcv_nuint_to_utf8) | Convert a native-width unsigned integer to a terminated UTF-8 representation using the specified format and minimum digit count. |
 
-### Real numbers
+**Real numbers**
 
 | Function | Description |
 | --- | --- |
@@ -116,27 +107,27 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catcv_utf8_to_double`](#catcv_utf8_to_double) | Convert a terminated UTF-8 decimal representation to a double. |
 | [`catcv_double_to_utf8`](#catcv_double_to_utf8) | Convert a double to a terminated UTF-8 representation using the specified format and precision. |
 
-### Hexadecimal
+**Hexadecimal**
 
 | Function | Description |
 | --- | --- |
 | [`catcv_bytes_to_hex`](#catcv_bytes_to_hex) | Convert a byte sequence to a terminated UTF-8 hexadecimal representation. |
 | [`catcv_hex_to_bytes`](#catcv_hex_to_bytes) | Convert a terminated UTF-8 hexadecimal representation to a byte sequence. |
 
-### Base64
+**Base64**
 
 | Function | Description |
 | --- | --- |
 | [`catcv_bytes_to_base64`](#catcv_bytes_to_base64) | Convert a byte sequence to a terminated UTF-8 Base64 representation. |
 | [`catcv_base64_to_bytes`](#catcv_base64_to_bytes) | Convert a terminated UTF-8 Base64 representation to a byte sequence. |
 
-## Macro Details
+## Macros
 
 ### CATCVLIB_API
 
 On Windows/Cygwin, expands to `__declspec(dllexport)` with `CATCVLIB_EXPORTS`, or `__declspec(dllimport)` with `CATCVLIB_USE_DLL`. Otherwise empty.
 
-## Type Details
+## Types
 
 ### CATCVLIB_FORMAT
 
@@ -148,7 +139,7 @@ typedef CATALYST_BYTE CATCVLIB_FORMAT;
 
 **C++ equivalent:** `catalyst::FORMAT`.
 
-## Constant Details
+## Constants
 
 ### CATCVLIB_FORMAT_DEFAULT
 
@@ -255,7 +246,7 @@ Select the four independent option bits.
 **Value:** `0xF0`  
 **C++ equivalent:** `catalyst::FORMAT_OPTIONS_MASK`.
 
-## Function Details
+## Functions
 
 ### Logical values
 

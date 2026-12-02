@@ -11,9 +11,7 @@ Provides explicitly owned, mutable UTF-8 strings with managed collection storage
 ## Contents
 
 - [Usage Notes](#usage-notes)
-- [Macro Summary](#macro-summary)
-- [Type Summary](#type-summary)
-- [Function Summary](#function-summary)
+- [Summary](#summary)
 - [Macros](#macros)
 - [Types](#types)
 - [Functions](#functions)
@@ -32,19 +30,15 @@ Failed mutations preserve text and capacity. The caller owns the descriptor unti
 
 For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 
-## Macro Summary
+## Summary
 
 | Macro | Description |
 | --- | --- |
 | [CATSTLIB_API](#catstlib_api) | Public C ABI decoration. |
 
-## Type Summary
-
 | Type | Description |
 | --- | --- |
 | [CATSTLIB_STRING](#catstlib_string) | Opaque owned UTF-8 string. |
-
-## Function Summary
 
 | Function | Description |
 | --- | --- |

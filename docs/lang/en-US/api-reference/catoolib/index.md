@@ -13,7 +13,9 @@ The Object-Oriented Library represents the composite relationships defined by FR
 
 - [Usage Notes](#usage-notes)
 - [Summary](#summary)
-- [API Reference](#api-reference)
+- [Macros](#macros)
+- [Types](#types)
+- [Functions](#functions)
 
 ## Usage Notes
 
@@ -85,11 +87,13 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [`catoo_interface_validate`](#catoo_interface_validate) | Check each required key and its validator. Missing/incompatible keys produce FALSE; extra keys are permitted. Validator must not mutate either object and writes validity on SUCCESS. Non-SUCCESS callback results stop validation without writing output. |
 | [`catoo_interface_free`](#catoo_interface_free) | Release the interface's owned storage; failure retains unreleased resources for retry. Success clears the validator. |
 
-## API Reference
+## Macros
 
 ### CATOOLIB_API
 
 Native C ABI export/import annotation. On Windows/Cygwin, `CATOOLIB_EXPORTS` selects `__declspec(dllexport)` and `CATOOLIB_USE_DLL` selects `__declspec(dllimport)`; otherwise the macro is empty. The build targets `catoolib_static` and `catoolib_shared` link the corresponding CATRLLIB dependency. Consumers use `Catalyst::catoo_static` or `Catalyst::catoo_shared`, respectively.
+
+## Types
 
 ### CATOOLIB_MEMBER
 
@@ -230,6 +234,8 @@ typedef struct CATOOLIB_INTERFACE {
 **C++:** `INTERFACE`
 
 In Result patterns, `SS` is the dependency/callback status byte and `DD` is its detail byte. The public context and operation bytes are fixed as shown.
+
+## Functions
 
 ### catoo_member_init
 
