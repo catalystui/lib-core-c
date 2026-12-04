@@ -845,14 +845,17 @@ struct CatalystFileAPI {
     static NUINT count(const Array& a) { return a.length; }
 };
 
+// Use class template members for dependent helper calls on Open Watcom.
 template<typename API>
-static BOOL file_sources(typename API::Array& m, typename API::Array& d, NUINT n) {
-    API::array_init(m); API::array_init(d);
-    if (!API::expand(m, n) || !API::expand(d, (NUINT) (n + 1))) return FALSE;
-    for (NUINT i = 0; i < n; ++i) API::add(m, (BYTE) i);
-    for (NUINT i = 0; i <= n; ++i) API::add(d, (BYTE) (i ^ (NUINT) 0xA5));
-    return TRUE;
-}
+struct file_sources_helper {
+    static BOOL file_sources(typename API::Array& m, typename API::Array& d, NUINT n) {
+        API::array_init(m); API::array_init(d);
+        if (!API::expand(m, n) || !API::expand(d, (NUINT) (n + 1))) return FALSE;
+        for (NUINT i = 0; i < n; ++i) API::add(m, (BYTE) i);
+        for (NUINT i = 0; i <= n; ++i) API::add(d, (BYTE) (i ^ (NUINT) 0xA5));
+        return TRUE;
+    }
+};
 
 template<typename API>
 struct FileTrial {
@@ -864,7 +867,7 @@ template<typename API>
 struct file_cycle_callbacks {
     static BOOL file_cycle(FileTrial<API>* t) {
         typename API::Array m, d;
-        BOOL ok = file_sources<API>(m, d, t->n);
+        BOOL ok = file_sources_helper<API>::file_sources(m, d, t->n);
         if (ok) {
             typename API::Data f;
             API::init(f, m, d);
@@ -883,7 +886,7 @@ struct file_cycle_callbacks {
         API::array_init(m); API::array_init(d); API::array_init(out);
         BOOL active = FALSE;
         if (t.kind != FILE_LIFECYCLE) {
-            ok = file_sources<API>(m, d, t.n);
+            ok = file_sources_helper<API>::file_sources(m, d, t.n);
             if (ok) {
                 API::init(f, m, d);
                 active = TRUE;
@@ -1586,24 +1589,28 @@ struct SequenceTrial {
 };
 
 template<typename API>
-static void sequence_fill(typename API::Data& c, NUINT n, NUINT width) {
-    BYTE value[16];
-    for (NUINT i = 0; i < n; ++i) {
-        element(value, width, (BYTE) i);
-        API::put(c, value);
+struct sequence_fill_helper {
+    static void sequence_fill(typename API::Data& c, NUINT n, NUINT width) {
+        BYTE value[16];
+        for (NUINT i = 0; i < n; ++i) {
+            element(value, width, (BYTE) i);
+            API::put(c, value);
+        }
     }
-}
+};
 
 template<typename API>
-static BOOL sequence_lifecycle(SequenceTrial<API>* t) {
-    typename API::Data c;
-    API::init(c, t->width);
-    BOOL ok = API::expand(c, t->n);
-    if (ok) ok = observe_storage(API::data(c), t->n, t->width);
-    BOOL released = API::release(c);
-    return ok && released && API::data(c) == 0 && API::count(c) == 0 &&
-        API::capacity(c) == 0 ? TRUE : FALSE;
-}
+struct sequence_lifecycle_helper {
+    static BOOL sequence_lifecycle(SequenceTrial<API>* t) {
+        typename API::Data c;
+        API::init(c, t->width);
+        BOOL ok = API::expand(c, t->n);
+        if (ok) ok = observe_storage(API::data(c), t->n, t->width);
+        BOOL released = API::release(c);
+        return ok && released && API::data(c) == 0 && API::count(c) == 0 &&
+            API::capacity(c) == 0 ? TRUE : FALSE;
+    }
+};
 
 template<typename API>
 struct sequence_step_callbacks {
@@ -1611,7 +1618,7 @@ struct sequence_step_callbacks {
         BOOL ok = TRUE;
         switch (t.kind) {
         case SEQ_LIFECYCLE:
-            ok = sequence_lifecycle<API>(&t);
+            ok = sequence_lifecycle_helper<API>::sequence_lifecycle(&t);
             break;
         case SEQ_PEEK: {
             const BYTE* p = API::peek(c);
@@ -1642,7 +1649,7 @@ struct sequence_step_callbacks {
             break;
         case SEQ_CLEAR:
             API::clear(c);
-            sequence_fill<API>(c, t.n, t.width);
+            sequence_fill_helper<API>::sequence_fill(c, t.n, t.width);
             *head = 0;
             break;
         }
@@ -1656,7 +1663,7 @@ struct sequence_step_callbacks {
         BOOL ok = TRUE;
         if (populated) {
             ok = API::expand(c, t.n);
-            if (ok) sequence_fill<API>(c, t.n, t.width);
+            if (ok) sequence_fill_helper<API>::sequence_fill(c, t.n, t.width);
         }
         NUINT head = 0;
         BYTE output[16] = {0};
@@ -1788,30 +1795,34 @@ struct PoolTrial {
 };
 
 template<typename API>
-static BOOL pool_fill(typename API::Data& p, NUINT n, NUINT width) {
-    for (NUINT i = 0; i < n; ++i) {
-        NUINT index;
-        if (!API::acquire(p, &index) || index != i) return FALSE;
-        BYTE* slot = API::get(p, index);
-        if (slot == 0) return FALSE;
-        element(slot, width, (BYTE) i);
+struct pool_fill_helper {
+    static BOOL pool_fill(typename API::Data& p, NUINT n, NUINT width) {
+        for (NUINT i = 0; i < n; ++i) {
+            NUINT index;
+            if (!API::acquire(p, &index) || index != i) return FALSE;
+            BYTE* slot = API::get(p, index);
+            if (slot == 0) return FALSE;
+            element(slot, width, (BYTE) i);
+        }
+        return TRUE;
     }
-    return TRUE;
-}
+};
 
 template<typename API>
-static BOOL pool_lifecycle(PoolTrial<API>* t) {
-    typename API::Data p;
-    API::init(p, t->width);
-    BOOL ok = API::expand(p, t->n);
-    if (ok) {
-        NUINT bytes = (NUINT) (t->n / (NUINT) 8 + (t->n % (NUINT) 8 != 0 ? 1 : 0));
-        ok = observe_storage(API::data(p), t->n, t->width) && observe_storage(API::bits(p), bytes, 1) ? TRUE : FALSE;
+struct pool_lifecycle_helper {
+    static BOOL pool_lifecycle(PoolTrial<API>* t) {
+        typename API::Data p;
+        API::init(p, t->width);
+        BOOL ok = API::expand(p, t->n);
+        if (ok) {
+            NUINT bytes = (NUINT) (t->n / (NUINT) 8 + (t->n % (NUINT) 8 != 0 ? 1 : 0));
+            ok = observe_storage(API::data(p), t->n, t->width) && observe_storage(API::bits(p), bytes, 1) ? TRUE : FALSE;
+        }
+        BOOL released = API::release(p);
+        return ok && released && API::data(p) == 0 && API::bits(p) == 0 &&
+            API::capacity(p) == 0 && API::count(p) == 0 ? TRUE : FALSE;
     }
-    BOOL released = API::release(p);
-    return ok && released && API::data(p) == 0 && API::bits(p) == 0 &&
-        API::capacity(p) == 0 && API::count(p) == 0 ? TRUE : FALSE;
-}
+};
 
 template<typename API>
 struct pool_step_callbacks {
@@ -1820,7 +1831,7 @@ struct pool_step_callbacks {
         NUINT index = CATALYST_NUINT_MAX;
         switch (t.kind) {
         case POOL_LIFECYCLE:
-            ok = pool_lifecycle<API>(&t);
+            ok = pool_lifecycle_helper<API>::pool_lifecycle(&t);
             break;
         case POOL_CYCLE:
         case POOL_CYCLE_FIRST:
@@ -1851,7 +1862,7 @@ struct pool_step_callbacks {
             break;
         case POOL_CLEAR:
             API::clear(p);
-            ok = pool_fill<API>(p, t.n, t.width);
+            ok = pool_fill_helper<API>::pool_fill(p, t.n, t.width);
             break;
         }
         return ok;
@@ -1867,7 +1878,7 @@ struct pool_step_callbacks {
         NUINT freeIndex = t.kind == POOL_CYCLE_FIRST ? (NUINT) 0 : t.kind == POOL_CYCLE_MIDDLE ? (NUINT) (t.n / (NUINT) 2) : last;
         BOOL ok = TRUE;
         if (active) {
-            ok = API::expand(p, t.n) && pool_fill<API>(p, t.n, t.width) ? TRUE : FALSE;
+            ok = API::expand(p, t.n) && pool_fill_helper<API>::pool_fill(p, t.n, t.width) ? TRUE : FALSE;
             if (ok && sparse) {
                 for (NUINT i = 0; ok && i < last; ++i) ok = API::relinquish(p, i);
             } else if (ok && missing) ok = API::relinquish(p, freeIndex);
@@ -2149,15 +2160,17 @@ struct RegistryTrial {
 };
 
 template<typename API>
-static BOOL registry_fill(typename API::Data& r, NUINT n, NUINT width) {
-    BYTE value[16];
-    for (NUINT i = 0; i < n; ++i) {
-        NUINT id = CATALYST_NUINT_MAX;
-        element(value, width, (BYTE) i);
-        if (!API::add(r, value, &id) || id != i) return FALSE;
+struct registry_fill_helper {
+    static BOOL registry_fill(typename API::Data& r, NUINT n, NUINT width) {
+        BYTE value[16];
+        for (NUINT i = 0; i < n; ++i) {
+            NUINT id = CATALYST_NUINT_MAX;
+            element(value, width, (BYTE) i);
+            if (!API::add(r, value, &id) || id != i) return FALSE;
+        }
+        return TRUE;
     }
-    return TRUE;
-}
+};
 
 template<typename API>
 struct registry_step_callbacks {
@@ -2186,7 +2199,7 @@ struct registry_step_callbacks {
             // Fresh initialized domain per cycle prevents artificial identity reuse or exhaustion.
             typename API::Data batch;
             API::init(batch, t.width);
-            BOOL ok = API::expand(batch, t.n) && registry_fill<API>(batch, t.n, t.width) ? TRUE : FALSE;
+            BOOL ok = API::expand(batch, t.n) && registry_fill_helper<API>::registry_fill(batch, t.n, t.width) ? TRUE : FALSE;
             if (ok && t.kind == REGISTRY_BATCH) {
                 for (NUINT i = 0; ok && i < t.n; ++i) {
                     const BYTE* slot = API::get(batch, i);
@@ -2209,7 +2222,7 @@ struct registry_step_callbacks {
         typename API::Data r;
         API::init(r, t.width);
         BOOL active = t.kind != REGISTRY_BATCH && t.kind != REGISTRY_CLEAR ? TRUE : FALSE;
-        BOOL ok = !active || (API::expand(r, t.n) && registry_fill<API>(r, t.n, t.width)) ? TRUE : FALSE;
+        BOOL ok = !active || (API::expand(r, t.n) && registry_fill_helper<API>::registry_fill(r, t.n, t.width)) ? TRUE : FALSE;
         BYTE value[16];
         element(value, t.width, (BYTE) 0xA5);
         BOOL (*volatile operation)(RegistryTrial<API>&, typename API::Data&, const BYTE*) = &registry_step_callbacks<API>::registry_step;

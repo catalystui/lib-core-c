@@ -494,117 +494,128 @@ static void payload(BYTE* data, NUINT width, BYTE key) {
     for (NUINT i = 0; i < width; ++i) data[i] = (BYTE) (key ^ (BYTE) i ^ (BYTE) 0x5A);
 }
 
+// Use class template members for dependent helper calls on Open Watcom.
 template<typename API>
-static BOOL observe_member(typename API::Member* m, NUINT size, BYTE first, BYTE last) {
-    if (!m || m->size != size || m->data == 0) return FALSE;
-    observedStorage = m->data;
-    const volatile BYTE* bytes = (const volatile BYTE*) m->data;
-    const BYTE a = bytes[0], b = bytes[size - (NUINT) 1];
-    observed = (BYTE) (a ^ b);
-    observedStorage = 0;
-    return a == first && b == last ? TRUE : FALSE;
-}
-
-template<typename API>
-static BOOL fill(typename API::Object* o, NUINT n, NUINT width) {
-    BYTE data[PAYLOAD_LIMIT];
-    for (NUINT i = 0; i < n; ++i) {
-        payload(data, width, (BYTE) i);
-        if (!API::add(o, (BYTE) i, data, width)) return FALSE;
+struct observe_member_helper {
+    static BOOL observe_member(typename API::Member* m, NUINT size, BYTE first, BYTE last) {
+        if (!m || m->size != size || m->data == 0) return FALSE;
+        observedStorage = m->data;
+        const volatile BYTE* bytes = (const volatile BYTE*) m->data;
+        const BYTE a = bytes[0], b = bytes[size - (NUINT) 1];
+        observed = (BYTE) (a ^ b);
+        observedStorage = 0;
+        return a == first && b == last ? TRUE : FALSE;
     }
-    return TRUE;
-}
+};
 
 template<typename API>
-static BOOL observe_object(typename API::Object* o, NUINT n, NUINT width) {
-    if (API::count(o) != n) return FALSE;
-    BYTE last = (BYTE) (n - (NUINT) 1);
-    BYTE end = (BYTE) (width - (NUINT) 1);
-    return observe_member<API>(API::get(o, 0), width, 0x5A, (BYTE) (0x5A ^ end)) &&
-           observe_member<API>(API::get(o, last), width, (BYTE) (last ^ 0x5A), (BYTE) (last ^ 0x5A ^ end));
-}
-
-template<typename API>
-static BOOL setup(Trial<API>* t) {
-    API::init(&t->object); API::init(&t->extra);
-    t->memberLive = t->classLive = t->baseLive = t->interfaceLive = FALSE;
-    t->copyAlternate = TRUE;
-    t->key = (BYTE) (t->n - (NUINT) 1);
-    t->miss = (BYTE) t->n;
-    t->methodKey = (BYTE) (t->n + (NUINT) 1);
-    t->propertyKey = (BYTE) (t->n + (NUINT) 2);
-    payload(t->data, t->width, t->key);
-    payload(t->alternate, t->width, (BYTE) (t->key ^ 0xFF));
-    if (t->kind == MEMBER_LIFECYCLE || t->kind == OBJECT_EMPTY) return TRUE;
-    if (t->kind == MEMBER_COPY || t->kind == MEMBER_RESIZE) {
-        t->memberLive = TRUE;
-        if (!API::member_init(&t->member, t->width)) return FALSE;
-        API::member_set(&t->member, t->data);
+struct fill_helper {
+    static BOOL fill(typename API::Object* o, NUINT n, NUINT width) {
+        BYTE data[PAYLOAD_LIMIT];
+        for (NUINT i = 0; i < n; ++i) {
+            payload(data, width, (BYTE) i);
+            if (!API::add(o, (BYTE) i, data, width)) return FALSE;
+        }
         return TRUE;
     }
-    NUINT cap = t->n;
-    if (t->kind == OBJECT_ADD_REMOVE || t->kind == METHOD_CALL || t->kind == METHOD_DISPATCH || t->kind == PROPERTY_ACCESS)
-        cap = (NUINT) (cap + (NUINT) 1);
-    if (!API::expand(&t->object, cap)) return FALSE;
-    if (t->kind == CLASS_MIXED) {
-        BYTE data[PAYLOAD_LIMIT];
-        for (NUINT i = 0; i < t->n; ++i) {
-            NUINT size = (i & (NUINT) 1) ? t->width : (NUINT) 1;
-            payload(data, size, (BYTE) i);
-            if (!API::add(&t->object, (BYTE) i, data, size)) return FALSE;
-        }
-    } else if (!fill<API>(&t->object, t->n, t->width)) return FALSE;
-    if (t->kind == FIELD_COPY && !API::resolve(&t->field, &t->object, &t->key)) return FALSE;
-    if (t->kind == METHOD_CALL || t->kind == METHOD_DISPATCH) {
-        if (!API::add_method(&t->object, t->methodKey, t->kind == METHOD_DISPATCH ? TRUE : FALSE) ||
-            !API::resolve(&t->field, &t->object, &t->methodKey)) return FALSE;
-    }
-    if (t->kind == PROPERTY_ACCESS) {
-        if (!API::add_property(&t->object, t->propertyKey) || !API::resolve(&t->field, &t->object, &t->propertyKey)) return FALSE;
-    }
-    if (t->kind == CLASS_INSTANCE || t->kind == CLASS_MIXED) {
-        t->classLive = TRUE;
-        if (!API::class_init(&t->class_, &t->object)) return FALSE;
-    }
-    if (t->kind == CLASS_EXTENSION || t->kind == INTERFACE_MISS ||
-        t->kind == INTERFACE_REORDERED || t->kind == INTERFACE_PARTIAL_MISS) {
-        NUINT count = t->kind == CLASS_EXTENSION ? (NUINT) (t->n / (NUINT) 2) :
-            (t->kind == INTERFACE_MISS ? (NUINT) 1 : t->n);
-        BYTE data[PAYLOAD_LIMIT];
-        if (!API::expand(&t->extra, count)) return FALSE;
-        for (NUINT i = 0; i < count; ++i) {
-            BYTE key;
-            if (t->kind == CLASS_EXTENSION) key = (BYTE) (t->n + i);
-            else if (t->kind == INTERFACE_REORDERED) key = (BYTE) (t->n - (NUINT) 1 - i);
-            else if (t->kind == INTERFACE_MISS || i == (NUINT) (count - (NUINT) 1)) key = t->miss;
-            else key = (BYTE) i;
-            payload(data, t->width, key);
-            if (!API::add(&t->extra, key, data, t->width)) return FALSE;
-        }
-    }
-    if (t->kind == CLASS_EXTENSION) {
-        t->baseLive = TRUE;
-        if (!API::class_init(&t->base, &t->extra)) return FALSE;
-    }
-    if (t->kind == INTERFACE_HIT || t->kind == INTERFACE_MISS ||
-        t->kind == INTERFACE_REORDERED || t->kind == INTERFACE_PARTIAL_MISS) {
-        t->interfaceLive = TRUE;
-        if (!API::interface_init(&t->interface_, t->kind == INTERFACE_HIT ? &t->object : &t->extra)) return FALSE;
-    }
-    return TRUE;
-}
+};
 
 template<typename API>
-static BOOL cleanup(Trial<API>* t) {
-    BOOL ok = TRUE;
-    if (t->interfaceLive && !API::interface_free(&t->interface_)) ok = FALSE;
-    if (t->baseLive && !API::class_free(&t->base)) ok = FALSE;
-    if (t->classLive && !API::class_free(&t->class_)) ok = FALSE;
-    if (t->memberLive && !API::member_free(&t->member)) ok = FALSE;
-    if (!API::release(&t->extra)) ok = FALSE;
-    if (!API::release(&t->object)) ok = FALSE;
-    return ok;
-}
+struct observe_object_helper {
+    static BOOL observe_object(typename API::Object* o, NUINT n, NUINT width) {
+        if (API::count(o) != n) return FALSE;
+        BYTE last = (BYTE) (n - (NUINT) 1);
+        BYTE end = (BYTE) (width - (NUINT) 1);
+        return observe_member_helper<API>::observe_member(API::get(o, 0), width, 0x5A, (BYTE) (0x5A ^ end)) &&
+               observe_member_helper<API>::observe_member(API::get(o, last), width, (BYTE) (last ^ 0x5A), (BYTE) (last ^ 0x5A ^ end));
+    }
+};
+
+template<typename API>
+struct setup_helper {
+    static BOOL setup(Trial<API>* t) {
+        API::init(&t->object); API::init(&t->extra);
+        t->memberLive = t->classLive = t->baseLive = t->interfaceLive = FALSE;
+        t->copyAlternate = TRUE;
+        t->key = (BYTE) (t->n - (NUINT) 1);
+        t->miss = (BYTE) t->n;
+        t->methodKey = (BYTE) (t->n + (NUINT) 1);
+        t->propertyKey = (BYTE) (t->n + (NUINT) 2);
+        payload(t->data, t->width, t->key);
+        payload(t->alternate, t->width, (BYTE) (t->key ^ 0xFF));
+        if (t->kind == MEMBER_LIFECYCLE || t->kind == OBJECT_EMPTY) return TRUE;
+        if (t->kind == MEMBER_COPY || t->kind == MEMBER_RESIZE) {
+            t->memberLive = TRUE;
+            if (!API::member_init(&t->member, t->width)) return FALSE;
+            API::member_set(&t->member, t->data);
+            return TRUE;
+        }
+        NUINT cap = t->n;
+        if (t->kind == OBJECT_ADD_REMOVE || t->kind == METHOD_CALL || t->kind == METHOD_DISPATCH || t->kind == PROPERTY_ACCESS)
+            cap = (NUINT) (cap + (NUINT) 1);
+        if (!API::expand(&t->object, cap)) return FALSE;
+        if (t->kind == CLASS_MIXED) {
+            BYTE data[PAYLOAD_LIMIT];
+            for (NUINT i = 0; i < t->n; ++i) {
+                NUINT size = (i & (NUINT) 1) ? t->width : (NUINT) 1;
+                payload(data, size, (BYTE) i);
+                if (!API::add(&t->object, (BYTE) i, data, size)) return FALSE;
+            }
+        } else if (!fill_helper<API>::fill(&t->object, t->n, t->width)) return FALSE;
+        if (t->kind == FIELD_COPY && !API::resolve(&t->field, &t->object, &t->key)) return FALSE;
+        if (t->kind == METHOD_CALL || t->kind == METHOD_DISPATCH) {
+            if (!API::add_method(&t->object, t->methodKey, t->kind == METHOD_DISPATCH ? TRUE : FALSE) ||
+                !API::resolve(&t->field, &t->object, &t->methodKey)) return FALSE;
+        }
+        if (t->kind == PROPERTY_ACCESS) {
+            if (!API::add_property(&t->object, t->propertyKey) || !API::resolve(&t->field, &t->object, &t->propertyKey)) return FALSE;
+        }
+        if (t->kind == CLASS_INSTANCE || t->kind == CLASS_MIXED) {
+            t->classLive = TRUE;
+            if (!API::class_init(&t->class_, &t->object)) return FALSE;
+        }
+        if (t->kind == CLASS_EXTENSION || t->kind == INTERFACE_MISS ||
+            t->kind == INTERFACE_REORDERED || t->kind == INTERFACE_PARTIAL_MISS) {
+            NUINT count = t->kind == CLASS_EXTENSION ? (NUINT) (t->n / (NUINT) 2) :
+                (t->kind == INTERFACE_MISS ? (NUINT) 1 : t->n);
+            BYTE data[PAYLOAD_LIMIT];
+            if (!API::expand(&t->extra, count)) return FALSE;
+            for (NUINT i = 0; i < count; ++i) {
+                BYTE key;
+                if (t->kind == CLASS_EXTENSION) key = (BYTE) (t->n + i);
+                else if (t->kind == INTERFACE_REORDERED) key = (BYTE) (t->n - (NUINT) 1 - i);
+                else if (t->kind == INTERFACE_MISS || i == (NUINT) (count - (NUINT) 1)) key = t->miss;
+                else key = (BYTE) i;
+                payload(data, t->width, key);
+                if (!API::add(&t->extra, key, data, t->width)) return FALSE;
+            }
+        }
+        if (t->kind == CLASS_EXTENSION) {
+            t->baseLive = TRUE;
+            if (!API::class_init(&t->base, &t->extra)) return FALSE;
+        }
+        if (t->kind == INTERFACE_HIT || t->kind == INTERFACE_MISS ||
+            t->kind == INTERFACE_REORDERED || t->kind == INTERFACE_PARTIAL_MISS) {
+            t->interfaceLive = TRUE;
+            if (!API::interface_init(&t->interface_, t->kind == INTERFACE_HIT ? &t->object : &t->extra)) return FALSE;
+        }
+        return TRUE;
+    }
+};
+
+template<typename API>
+struct cleanup_helper {
+    static BOOL cleanup(Trial<API>* t) {
+        BOOL ok = TRUE;
+        if (t->interfaceLive && !API::interface_free(&t->interface_)) ok = FALSE;
+        if (t->baseLive && !API::class_free(&t->base)) ok = FALSE;
+        if (t->classLive && !API::class_free(&t->class_)) ok = FALSE;
+        if (t->memberLive && !API::member_free(&t->member)) ok = FALSE;
+        if (!API::release(&t->extra)) ok = FALSE;
+        if (!API::release(&t->object)) ok = FALSE;
+        return ok;
+    }
+};
 
 // Each cycle either leaves the fixture unchanged or explicitly restores it.
 // Open Watcom cannot reliably take the address of a free function template specialization.
@@ -619,7 +630,7 @@ struct cycle_callbacks {
             case MEMBER_LIFECYCLE: {
                 typename API::Member m;
                 ok = API::member_init(&m, t->width);
-                if (ok) ok = observe_member<API>(&m, t->width, 0, 0);
+                if (ok) ok = observe_member_helper<API>::observe_member(&m, t->width, 0, 0);
                 if (!API::member_free(&m)) ok = FALSE;
                 return ok;
             }
@@ -652,7 +663,7 @@ struct cycle_callbacks {
                        API::shrink(&t->object) && API::capacity(&t->object) == t->n ? TRUE : FALSE;
             case OBJECT_ADD_REMOVE:
                 if (!API::add(&t->object, t->miss, t->data, t->width)) return FALSE;
-                ok = observe_member<API>(API::get(&t->object, t->miss), t->width, a, b);
+                ok = observe_member_helper<API>::observe_member(API::get(&t->object, t->miss), t->width, a, b);
                 if (!API::remove(&t->object, t->miss)) ok = FALSE;
                 return ok;
             case OBJECT_DUPLICATE_MISS:
@@ -660,10 +671,10 @@ struct cycle_callbacks {
                        API::remove(&t->object, t->miss) && API::count(&t->object) == t->n ? TRUE : FALSE;
             case OBJECT_LOOKUP_FIRST:
                 if (!API::contains(&t->object, 0)) return FALSE;
-                return observe_member<API>(API::get(&t->object, 0), t->width, 0x5A, (BYTE) (0x5A ^ end));
+                return observe_member_helper<API>::observe_member(API::get(&t->object, 0), t->width, 0x5A, (BYTE) (0x5A ^ end));
             case OBJECT_LOOKUP_LAST:
                 if (!API::contains(&t->object, t->key)) return FALSE;
-                return observe_member<API>(API::get(&t->object, t->key), t->width, a, b);
+                return observe_member_helper<API>::observe_member(API::get(&t->object, t->key), t->width, a, b);
             case OBJECT_LOOKUP_MISS:
                 return !API::contains(&t->object, t->miss) && API::get(&t->object, t->miss) == 0 ? TRUE : FALSE;
             case OBJECT_CONTAINS_FIRST:
@@ -673,14 +684,14 @@ struct cycle_callbacks {
             case OBJECT_CONTAINS_MISS:
                 return !API::contains(&t->object, t->miss) ? TRUE : FALSE;
             case OBJECT_GET_FIRST:
-                return observe_member<API>(API::get(&t->object, 0), t->width, 0x5A, (BYTE) (0x5A ^ end));
+                return observe_member_helper<API>::observe_member(API::get(&t->object, 0), t->width, 0x5A, (BYTE) (0x5A ^ end));
             case OBJECT_GET_LAST:
-                return observe_member<API>(API::get(&t->object, t->key), t->width, a, b);
+                return observe_member_helper<API>::observe_member(API::get(&t->object, t->key), t->width, a, b);
             case OBJECT_GET_MISS:
                 return API::get(&t->object, t->miss) == 0 ? TRUE : FALSE;
             case OBJECT_CLEAR_REFILL:
                 return API::clear(&t->object) && API::count(&t->object) == 0 &&
-                       fill<API>(&t->object, t->n, t->width) ? TRUE : FALSE;
+                       fill_helper<API>::fill(&t->object, t->n, t->width) ? TRUE : FALSE;
             case FIELD_RESOLVE: {
                 typename API::Field field;
                 if (!API::resolve(&field, &t->object, &t->key)) return FALSE;
@@ -716,21 +727,21 @@ struct cycle_callbacks {
             case STRUCTURE_LIFECYCLE: {
                 typename API::Structure s;
                 ok = API::structure_init(&s, &t->object);
-                if (ok) ok = observe_member<API>(API::structure_get(&s, t->key), t->width, a, b);
+                if (ok) ok = observe_member_helper<API>::observe_member(API::structure_get(&s, t->key), t->width, a, b);
                 if (!API::structure_free(&s)) ok = FALSE;
                 return ok;
             }
             case CLASS_LIFECYCLE: {
                 typename API::Class c;
                 ok = API::class_init(&c, &t->object);
-                if (ok) ok = observe_object<API>(API::class_object(&c), t->n, t->width);
+                if (ok) ok = observe_object_helper<API>::observe_object(API::class_object(&c), t->n, t->width);
                 if (!API::class_free(&c)) ok = FALSE;
                 return ok;
             }
             case CLASS_INSTANCE: {
                 typename API::Object o;
                 ok = API::class_create(&t->class_, &o);
-                if (ok) ok = observe_object<API>(&o, t->n, t->width);
+                if (ok) ok = observe_object_helper<API>::observe_object(&o, t->n, t->width);
                 if (!API::release(&o)) ok = FALSE;
                 return ok;
             }
@@ -741,8 +752,8 @@ struct cycle_callbacks {
                     BYTE last = (BYTE) (t->n - (NUINT) 1);
                     NUINT size = (last & (BYTE) 1) ? t->width : (NUINT) 1;
                     ok = API::count(&o) == t->n &&
-                        observe_member<API>(API::get(&o, 0), 1, 0x5A, 0x5A) &&
-                        observe_member<API>(API::get(&o, last), size, (BYTE) (last ^ 0x5A),
+                        observe_member_helper<API>::observe_member(API::get(&o, 0), 1, 0x5A, 0x5A) &&
+                        observe_member_helper<API>::observe_member(API::get(&o, last), size, (BYTE) (last ^ 0x5A),
                             (BYTE) (last ^ 0x5A ^ (BYTE) (size - (NUINT) 1))) ? TRUE : FALSE;
                 }
                 if (!API::release(&o)) ok = FALSE;
@@ -752,7 +763,7 @@ struct cycle_callbacks {
                 typename API::Class c;
                 ok = API::class_init(&c, &t->object);
                 if (ok) ok = API::class_extend(&c, &t->base);
-                if (ok) ok = observe_object<API>(API::class_object(&c), (NUINT) (t->n + t->n / (NUINT) 2), t->width);
+                if (ok) ok = observe_object_helper<API>::observe_object(API::class_object(&c), (NUINT) (t->n + t->n / (NUINT) 2), t->width);
                 if (!API::class_free(&c)) ok = FALSE;
                 return ok;
             }
@@ -776,40 +787,42 @@ struct cycle_callbacks {
 };
 
 template<typename API>
-static BOOL verify_fixture(Trial<API>* t) {
-    if (t->kind == MEMBER_LIFECYCLE || t->kind == OBJECT_EMPTY) return TRUE;
-    if (t->kind == MEMBER_COPY) {
-        API::member_get(&t->member, t->output);
-        for (NUINT i = 0; i < t->width; ++i)
-            if (t->output[i] != (t->copyAlternate ? t->data[i] : t->alternate[i])) return FALSE;
+struct verify_fixture_helper {
+    static BOOL verify_fixture(Trial<API>* t) {
+        if (t->kind == MEMBER_LIFECYCLE || t->kind == OBJECT_EMPTY) return TRUE;
+        if (t->kind == MEMBER_COPY) {
+            API::member_get(&t->member, t->output);
+            for (NUINT i = 0; i < t->width; ++i)
+                if (t->output[i] != (t->copyAlternate ? t->data[i] : t->alternate[i])) return FALSE;
+            return TRUE;
+        }
+        if (t->kind == MEMBER_RESIZE) {
+            if (t->member.size != t->width) return FALSE;
+            API::member_get(&t->member, t->output);
+            for (NUINT i = 0; i < t->width; ++i)
+                if (t->output[i] != t->data[i]) return FALSE;
+            return TRUE;
+        }
+        const NUINT count = (NUINT) (t->n + ((t->kind == METHOD_CALL || t->kind == METHOD_DISPATCH || t->kind == PROPERTY_ACCESS) ? (NUINT) 1 : (NUINT) 0));
+        if (API::count(&t->object) != count || API::get(&t->object, t->miss) != 0) return FALSE;
+        BYTE expected[PAYLOAD_LIMIT], actual[PAYLOAD_LIMIT];
+        for (NUINT i = 0; i < t->n; ++i) {
+            typename API::Member* m = API::get(&t->object, (BYTE) i);
+            NUINT size = t->kind == CLASS_MIXED && !(i & (NUINT) 1) ? (NUINT) 1 : t->width;
+            if (!m || m->size != size) return FALSE;
+            payload(expected, size, (BYTE) i);
+            API::member_get(m, actual);
+            for (NUINT j = 0; j < size; ++j)
+                if (actual[j] != expected[j]) return FALSE;
+        }
         return TRUE;
     }
-    if (t->kind == MEMBER_RESIZE) {
-        if (t->member.size != t->width) return FALSE;
-        API::member_get(&t->member, t->output);
-        for (NUINT i = 0; i < t->width; ++i)
-            if (t->output[i] != t->data[i]) return FALSE;
-        return TRUE;
-    }
-    const NUINT count = (NUINT) (t->n + ((t->kind == METHOD_CALL || t->kind == METHOD_DISPATCH || t->kind == PROPERTY_ACCESS) ? (NUINT) 1 : (NUINT) 0));
-    if (API::count(&t->object) != count || API::get(&t->object, t->miss) != 0) return FALSE;
-    BYTE expected[PAYLOAD_LIMIT], actual[PAYLOAD_LIMIT];
-    for (NUINT i = 0; i < t->n; ++i) {
-        typename API::Member* m = API::get(&t->object, (BYTE) i);
-        NUINT size = t->kind == CLASS_MIXED && !(i & (NUINT) 1) ? (NUINT) 1 : t->width;
-        if (!m || m->size != size) return FALSE;
-        payload(expected, size, (BYTE) i);
-        API::member_get(m, actual);
-        for (NUINT j = 0; j < size; ++j)
-            if (actual[j] != expected[j]) return FALSE;
-    }
-    return TRUE;
-}
+};
 
 template<typename API>
 struct measure_callbacks {
     static Measurement measure(Trial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-        BOOL ok = setup<API>(&t);
+        BOOL ok = setup_helper<API>::setup(&t);
         BOOL (*volatile operation)(Trial<API>*) = &cycle_callbacks<API>::cycle;
         const std::clock_t start = std::clock();
         for (unsigned long i = 0; ok && i < calls; ++i) {
@@ -817,8 +830,8 @@ struct measure_callbacks {
             observed = (BYTE) ok;
         }
         BOOL clockOk = elapsed(start, ticks);
-        if (ok && verify) ok = verify_fixture<API>(&t);
-        if (!cleanup<API>(&t)) ok = FALSE;
+        if (ok && verify) ok = verify_fixture_helper<API>::verify_fixture(&t);
+        if (!cleanup_helper<API>::cleanup(&t)) ok = FALSE;
         if (!ok) return MEASURE_FAIL;
         return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
@@ -1057,7 +1070,7 @@ static void benchmark_wide_keys(Summary& summary) {
 template<typename API, BYTE BATCH>
 struct measure_class_create_callbacks {
     static Measurement measure_class_create(Trial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-        BOOL ok = setup<API>(&t);
+        BOOL ok = setup_helper<API>::setup(&t);
         BOOL clockOk = TRUE;
         unsigned long total = 0;
         while (ok && clockOk && calls != 0) {
@@ -1078,7 +1091,7 @@ struct measure_class_create_callbacks {
             else total += interval;
             for (BYTE i = 0; i < live; ++i) {
                 if (ok) {
-                    if (!observe_object<API>(&instances[i], t.n, t.width)) ok = FALSE;
+                    if (!observe_object_helper<API>::observe_object(&instances[i], t.n, t.width)) ok = FALSE;
                     if (verify && ok) {
                         BYTE expected[PAYLOAD_LIMIT], actual[PAYLOAD_LIMIT];
                         for (NUINT j = 0; j < t.n; ++j) {
@@ -1103,7 +1116,7 @@ struct measure_class_create_callbacks {
             calls -= count;
         }
         *ticks = total;
-        if (!cleanup<API>(&t)) ok = FALSE;
+        if (!cleanup_helper<API>::cleanup(&t)) ok = FALSE;
         if (!ok) return MEASURE_FAIL;
         return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
@@ -1191,7 +1204,7 @@ struct measure_repeated_extension_callbacks {
         BYTE live = 0;
         API::init(&definition);
         API::init(&incoming);
-        BOOL ok = API::expand(&definition, t.n) && fill<API>(&definition, t.n, 1) && API::expand(&incoming, 1);
+        BOOL ok = API::expand(&definition, t.n) && fill_helper<API>::fill(&definition, t.n, 1) && API::expand(&incoming, 1);
         while (ok && live < 4) {
             BYTE key = (BYTE) (t.n + (NUINT) live);
             BYTE data = (BYTE) (key ^ (BYTE) 0x5A);
@@ -1212,12 +1225,12 @@ struct measure_repeated_extension_callbacks {
             typename API::Object* object = API::class_object(&c);
             if (ok && t.reserve) ok = API::expand(object, total);
             for (BYTE j = 0; ok && j < 4; ++j) ok = API::class_extend(&c, &base[j]);
-            if (ok) ok = observe_object<API>(object, total, 1);
+            if (ok) ok = observe_object_helper<API>::observe_object(object, total, 1);
             if (ok && verify && i == calls - 1) {
                 for (NUINT j = 0; j < total; ++j) {
                     typename API::Member* m = API::get(object, (BYTE) j);
                     BYTE expected = (BYTE) ((BYTE) j ^ (BYTE) 0x5A);
-                    if (!observe_member<API>(m, 1, expected, expected)) {
+                    if (!observe_member_helper<API>::observe_member(m, 1, expected, expected)) {
                         ok = FALSE;
                         break;
                     }
