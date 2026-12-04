@@ -77,7 +77,7 @@ struct CODEPOINT : public ::CATALYST_CODEPOINT {
     }
     CODEPOINT(const ::CATALYST_CODEPOINT& codepoint) : ::CATALYST_CODEPOINT(codepoint) {}
     CODEPOINT& operator=(const ::CATALYST_CODEPOINT& codepoint) {
-        ::CATALYST_CODEPOINT::operator=(codepoint);
+        static_cast< ::CATALYST_CODEPOINT&>(*this) = codepoint;
         return *this;
     }
 
