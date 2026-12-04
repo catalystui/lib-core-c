@@ -1528,7 +1528,24 @@ static void real_roundtrip(T value, RESULT (*parse)(UTF8, T*), RESULT (*write)(T
 }
 
 template<typename T>
-static void real_cases(RESULT (*parse)(UTF8, T*), RESULT (*write)(T, FORMAT, NUINT, UTF8W, NUINT), CONTEXT_CODE context) {
+static void real_cases(RESULT (*parse)(UTF8, T*), RESULT (*write)(T, FORMAT, NUINT, UTF8W, NUINT), CONTEXT_CODE context, T reference, const BYTE* reference_bits, const BYTE* infinity_bits) {
+    // Construct IEEE 754 test inputs independently of the conversion routines and standard-library special values.
+    T infinity = (T) 0;
+    T denorm = (T) 0;
+    const unsigned char* native = (const unsigned char*) &reference;
+    unsigned char* inf_storage = (unsigned char*) &infinity;
+    unsigned char* denorm_storage = (unsigned char*) &denorm;
+    const NUINT count = (NUINT) sizeof(T);
+    for (NUINT i = 0; i < count; ++i) {
+        NUINT position = 0;
+        while (position < count && reference_bits[position] != native[i]) ++position;
+        if (position == count) {
+            check(FALSE, "IEEE 754 test input layout");
+            return;
+        }
+        inf_storage[i] = infinity_bits[position];
+        denorm_storage[i] = position == 0 ? 1 : 0;
+    }
     const UTF8_CODE_UNIT half[] = { 0x2D, 0x31, 0x32, 0x2E, 0x35, 0x65, 0x31, 0x00 };
     const UTF8_CODE_UNIT zero[] = { 0x2D, 0x30, 0x00 };
     const UTF8_CODE_UNIT inf[] = { 0x49, 0x6E, 0x66, 0x69, 0x6E, 0x69, 0x74, 0x79, 0x00 };
@@ -1541,7 +1558,7 @@ static void real_cases(RESULT (*parse)(UTF8, T*), RESULT (*write)(T, FORMAT, NUI
     const UTF8_CODE_UNIT special[] = { 0x2D, 0x49, 0x4E, 0x46, 0x49, 0x4E, 0x49, 0x54, 0x59, 0x00 };
     CONTEXT_CODE out = (CONTEXT_CODE) (context + 1);
     real_parse_case<T>(half, (T) -125, parse, context, "real signed exponent");
-    real_parse_case<T>(inf, std::numeric_limits<T>::infinity(), parse, context, "real infinity");
+    real_parse_case<T>(inf, infinity, parse, context, "real infinity");
     T value = (T) 7;
     check_result(parse(nan, &value), STATUS_CODE_SUCCESS, context, 4, 0, "parse NaN");
     check(value != value ? TRUE : FALSE, "NaN value");
@@ -1552,10 +1569,10 @@ static void real_cases(RESULT (*parse)(UTF8, T*), RESULT (*write)(T, FORMAT, NUI
     real_format_case<T>((T) 3.5, (FORMAT) (FORMAT_FIXED | FORMAT_TRAILING_ZEROS | FORMAT_POSITIVE_SIGN), 3, padded, write, out, "fixed trailing zeros and sign");
     real_format_case<T>((T) 1250, (FORMAT) (FORMAT_SCIENTIFIC | FORMAT_UPPERCASE), 2, sci, write, out, "scientific notation");
     real_format_case<T>((T) 0.1, FORMAT_DEFAULT, 0, simple, write, out, "shortest round-trip");
-    real_format_case<T>(-std::numeric_limits<T>::infinity(), FORMAT_UPPERCASE, 0, special, write, out, "negative infinity");
+    real_format_case<T>(-infinity, FORMAT_UPPERCASE, 0, special, write, out, "negative infinity");
     real_roundtrip<T>(std::numeric_limits<T>::max(), parse, write, context);
     real_roundtrip<T>(std::numeric_limits<T>::min(), parse, write, context);
-    real_roundtrip<T>(std::numeric_limits<T>::denorm_min(), parse, write, context);
+    real_roundtrip<T>(denorm, parse, write, context);
     real_roundtrip<T>((T) -0.1, parse, write, context);
     {
         const UTF8_CODE_UNIT malformed[] = { 0x00 };
@@ -1635,7 +1652,9 @@ static void real_cases(RESULT (*parse)(UTF8, T*), RESULT (*write)(T, FORMAT, NUI
 static void test_single() {
     const UTF8_CODE_UNIT midpoint[] = { 0x31, 0x2E, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x35, 0x39, 0x36, 0x30, 0x34, 0x36, 0x34, 0x34, 0x37, 0x37, 0x35, 0x33, 0x39, 0x30, 0x36, 0x32, 0x35, 0x00 };
     const UTF8_CODE_UNIT above[] = { 0x31, 0x2E, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x35, 0x39, 0x36, 0x30, 0x34, 0x36, 0x34, 0x34, 0x37, 0x37, 0x35, 0x33, 0x39, 0x30, 0x36, 0x32, 0x36, 0x00 };
-    real_cases<SINGLE>(utf8_to_single, single_to_utf8, 0x15);
+    const BYTE reference_bits[] = { 0x45, 0x23, 0x81, 0x3F };
+    const BYTE infinity_bits[] = { 0x00, 0x00, 0x80, 0x7F };
+    real_cases<SINGLE>(utf8_to_single, single_to_utf8, 0x15, (SINGLE) 1.00888884067535400390625, reference_bits, infinity_bits);
     real_parse_case<SINGLE>(midpoint, (SINGLE) 1, utf8_to_single, 0x15, "single exact midpoint");
     real_parse_case<SINGLE>(above, (SINGLE) 1.00000011920928955078125, utf8_to_single, 0x15, "single above midpoint");
 }
@@ -1646,7 +1665,9 @@ static void test_double() {
 #if TARGET_SIZEOF_VOID_P > 1
     const UTF8_CODE_UNIT midpoint[] = { 0x31, 0x2E, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x31, 0x31, 0x31, 0x30, 0x32, 0x32, 0x33, 0x30, 0x32, 0x34, 0x36, 0x32, 0x35, 0x31, 0x35, 0x36, 0x35, 0x34, 0x30, 0x34, 0x32, 0x33, 0x36, 0x33, 0x31, 0x36, 0x36, 0x38, 0x30, 0x39, 0x30, 0x38, 0x32, 0x30, 0x33, 0x31, 0x32, 0x35, 0x00 };
     const UTF8_CODE_UNIT above[] = { 0x31, 0x2E, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x31, 0x31, 0x31, 0x30, 0x32, 0x32, 0x33, 0x30, 0x32, 0x34, 0x36, 0x32, 0x35, 0x31, 0x35, 0x36, 0x35, 0x34, 0x30, 0x34, 0x32, 0x33, 0x36, 0x33, 0x31, 0x36, 0x36, 0x38, 0x30, 0x39, 0x30, 0x38, 0x32, 0x30, 0x33, 0x31, 0x32, 0x36, 0x00 };
-    real_cases<DOUBLE>(utf8_to_double, double_to_utf8, 0x17);
+    const BYTE reference_bits[] = { 0xCD, 0xAB, 0x89, 0x67, 0x45, 0x23, 0xF1, 0x3F };
+    const BYTE infinity_bits[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x7F };
+    real_cases<DOUBLE>(utf8_to_double, double_to_utf8, 0x17, (DOUBLE) 1.0711111111111109028826149369706399738788604736328125, reference_bits, infinity_bits);
     real_parse_case<DOUBLE>(midpoint, (DOUBLE) 1, utf8_to_double, 0x17, "double exact midpoint");
     real_parse_case<DOUBLE>(above, (DOUBLE) 1.0000000000000002220446049250313080847263336181640625, utf8_to_double, 0x17, "double above midpoint");
 #else
