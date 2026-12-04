@@ -177,20 +177,20 @@ void cattr_platform_monitor_notify(POINTERW state) {
 
 CATALYST_RESULT cattr_platform_monitor_wait(POINTERW state, NUINT timeout, CATALYST_BOOL (*ready)(POINTERW), POINTERW arguments) {
     CATTRLIB_WIN32_MONITOR* monitor = (CATTRLIB_WIN32_MONITOR*) state;
-    ULONGLONG previous = timeout != CATALYST_NUINT_MAX ? GetTickCount64() : 0;
+    DWORD previous = timeout != CATALYST_NUINT_MAX ? GetTickCount() : 0;
     NUINT remaining = timeout;
     for (;;) {
         /* INFINITE is reserved by Win32. Split wider Catalyst timeouts into
-         * finite slices and charge actual monotonic elapsed time to the
+         * finite slices shorter than the tick counter rollover and charge elapsed time to the
          * original budget across wakeups. */
         DWORD interval = INFINITE;
         if (timeout != CATALYST_NUINT_MAX) {
-            ULONGLONG now = GetTickCount64();
-            ULONGLONG elapsed = now - previous;
+            DWORD now = GetTickCount();
+            DWORD elapsed = now - previous;
             previous = now;
             if (elapsed >= remaining) return RESULT(STATUS_CODE_ERROR_TIMEOUT, 0x08, 0x03, 0);
             remaining = (NUINT) (remaining - (NUINT) elapsed);
-            interval = remaining >= (NUINT) INFINITE ? INFINITE - 1 : (DWORD) remaining;
+            interval = remaining > (NUINT) 0x7FFFFFFFUL ? 0x7FFFFFFFUL : (DWORD) remaining;
         }
         if (!SleepConditionVariableSRW(&monitor->condition, &monitor->lock, interval, 0)) {
             DWORD error = GetLastError();
