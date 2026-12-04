@@ -743,16 +743,18 @@ int main() {
 #if CATALYST_SUPPORTS_SINGLE || (CATALYST_SUPPORTS_DOUBLE && TARGET_SIZEOF_VOID_P > 1)
     // The native C baseline uses the execution encoding, unlike CATCVLIB.
     // Only compare native C decimal text directly on an ASCII-compatible host.
-    if ('0' == 0x30 && '9' == 0x39 && '.' == 0x2E && 'e' == 0x65 && '+' == 0x2B && '-' == 0x2D) {
+#if '0' == 0x30 && '9' == 0x39 && '.' == 0x2E && 'e' == 0x65 && '+' == 0x2B && '-' == 0x2D
 #if CATALYST_SUPPORTS_SINGLE
-        const UTF8_CODE_UNIT single_subnormal[] = { 0x31, 0x65, 0x2D, 0x34, 0x35, 0 };
-        real_workloads<SINGLE>("utf8_to_single", "single_to_utf8", 9, single_subnormal, utf8_to_single, single_to_utf8, &summary);
+    const UTF8_CODE_UNIT single_subnormal[] = { 0x31, 0x65, 0x2D, 0x34, 0x35, 0 };
+    real_workloads<SINGLE>("utf8_to_single", "single_to_utf8", 9, single_subnormal, utf8_to_single, single_to_utf8, &summary);
 #endif
 #if CATALYST_SUPPORTS_DOUBLE && TARGET_SIZEOF_VOID_P > 1
-        const UTF8_CODE_UNIT double_subnormal[] = { 0x35, 0x65, 0x2D, 0x33, 0x32, 0x34, 0 };
-        real_workloads<DOUBLE>("utf8_to_double", "double_to_utf8", 17, double_subnormal, utf8_to_double, double_to_utf8, &summary);
+    const UTF8_CODE_UNIT double_subnormal[] = { 0x35, 0x65, 0x2D, 0x33, 0x32, 0x34, 0 };
+    real_workloads<DOUBLE>("utf8_to_double", "double_to_utf8", 17, double_subnormal, utf8_to_double, double_to_utf8, &summary);
 #endif
-    } else std::printf("Real comparisons unavailable: native execution encoding is not ASCII-compatible.\n");
+#else
+    std::printf("Real comparisons unavailable: native execution encoding is not ASCII-compatible.\n");
+#endif
 #endif
 #if CATALYST_SUPPORTS_DOUBLE && TARGET_SIZEOF_VOID_P == 1
     std::printf("DOUBLE conversions unavailable: insufficient addressable workspace.\n");
