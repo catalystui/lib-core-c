@@ -142,33 +142,34 @@ static unsigned long text_digest(const unsigned char* text, size_t capacity, uns
     return (unsigned long) status + text[0] + text[capacity == 0 ? 0 : capacity - 1];
 }
 
+// Open Watcom cannot reliably take the address of a free function template specialization.
+// Static members of class templates preserve the same typed callback dispatch.
 template<typename T, typename U>
-static unsigned long native_parse_step(void* state) {
-    IntegerFixture<T, U>* f = (IntegerFixture<T, U>*) state;
-    f->status = native_integer_parse(f);
-    return number_digest(f->numeric, f->status);
-}
+struct native_parse_step_callbacks {
+    static unsigned long native_parse_step(void* state) {
+        IntegerFixture<T, U>* f = (IntegerFixture<T, U>*) state;
+        f->status = native_integer_parse(f);
+        return number_digest(f->numeric, f->status);
+    }
 
-template<typename T, typename U>
-static unsigned long catalyst_parse_step(void* state) {
-    IntegerFixture<T, U>* f = (IntegerFixture<T, U>*) state;
-    f->status = f->parse(f->text, f->format, &f->numeric).status;
-    return number_digest(f->numeric, f->status);
-}
+    static unsigned long catalyst_parse_step(void* state) {
+        IntegerFixture<T, U>* f = (IntegerFixture<T, U>*) state;
+        f->status = f->parse(f->text, f->format, &f->numeric).status;
+        return number_digest(f->numeric, f->status);
+    }
 
-template<typename T, typename U>
-static unsigned long native_write_step(void* state) {
-    IntegerFixture<T, U>* f = (IntegerFixture<T, U>*) state;
-    f->status = native_integer_write(f);
-    return text_digest(f->encoded, f->capacity, f->status);
-}
+    static unsigned long native_write_step(void* state) {
+        IntegerFixture<T, U>* f = (IntegerFixture<T, U>*) state;
+        f->status = native_integer_write(f);
+        return text_digest(f->encoded, f->capacity, f->status);
+    }
 
-template<typename T, typename U>
-static unsigned long catalyst_write_step(void* state) {
-    IntegerFixture<T, U>* f = (IntegerFixture<T, U>*) state;
-    f->status = f->write(f->input, f->format, f->precision, f->encoded, f->capacity).status;
-    return text_digest(f->encoded, f->capacity, f->status);
-}
+    static unsigned long catalyst_write_step(void* state) {
+        IntegerFixture<T, U>* f = (IntegerFixture<T, U>*) state;
+        f->status = f->write(f->input, f->format, f->precision, f->encoded, f->capacity).status;
+        return text_digest(f->encoded, f->capacity, f->status);
+    }
+};
 
 template<typename T, typename U>
 static BOOL matches(const IntegerFixture<T, U>* a, const IntegerFixture<T, U>* b) {
@@ -273,31 +274,32 @@ struct RealFixture {
 };
 
 template<typename T>
-static unsigned long native_real_parse(void* state) {
-    RealFixture<T>* f = (RealFixture<T>*) state;
-    const char* input = (const char*) f->text;
-    char* end = 0;
-    errno = 0;
-    double parsed = std::strtod(input, &end);
-    if (end == input || *end != 0) f->status = NATIVE_MALFORMED;
-    else if (parsed > (double) std::numeric_limits<T>::max() || parsed < -(double) std::numeric_limits<T>::max()) f->status = NATIVE_RANGE;
-    else {
-        T value = (T) parsed;
-        if (value == (T) 0 && (parsed != 0 || errno == ERANGE)) f->status = NATIVE_RANGE;
+struct native_real_parse_callbacks {
+    static unsigned long native_real_parse(void* state) {
+        RealFixture<T>* f = (RealFixture<T>*) state;
+        const char* input = (const char*) f->text;
+        char* end = 0;
+        errno = 0;
+        double parsed = std::strtod(input, &end);
+        if (end == input || *end != 0) f->status = NATIVE_MALFORMED;
+        else if (parsed > (double) std::numeric_limits<T>::max() || parsed < -(double) std::numeric_limits<T>::max()) f->status = NATIVE_RANGE;
         else {
-            f->numeric = value;
-            f->status = NATIVE_OK;
+            T value = (T) parsed;
+            if (value == (T) 0 && (parsed != 0 || errno == ERANGE)) f->status = NATIVE_RANGE;
+            else {
+                f->numeric = value;
+                f->status = NATIVE_OK;
+            }
         }
+        return number_digest(f->numeric, f->status);
     }
-    return number_digest(f->numeric, f->status);
-}
 
-template<typename T>
-static unsigned long catalyst_real_parse(void* state) {
-    RealFixture<T>* f = (RealFixture<T>*) state;
-    f->status = f->parse(f->text, &f->numeric).status;
-    return number_digest(f->numeric, f->status);
-}
+    static unsigned long catalyst_real_parse(void* state) {
+        RealFixture<T>* f = (RealFixture<T>*) state;
+        f->status = f->parse(f->text, &f->numeric).status;
+        return number_digest(f->numeric, f->status);
+    }
+};
 
 static void normalize_exponent(char* text) {
     char* p = text;
@@ -312,41 +314,42 @@ static void normalize_exponent(char* text) {
 }
 
 template<typename T>
-static unsigned long native_real_write(void* state) {
-    RealFixture<T>* f = (RealFixture<T>*) state;
-    char temporary[TEXT_CAPACITY];
-    int count = -1;
-    if ((f->format & FORMAT_NOTATION_MASK) == FORMAT_FIXED) {
-        count = std::sprintf(temporary, "%.*f", (int) f->precision, (double) f->input);
-    } else if ((f->format & FORMAT_NOTATION_MASK) == FORMAT_SCIENTIFIC) {
-        count = std::sprintf(temporary, "%.*e", (int) f->precision, (double) f->input);
-    } else {
-        // Find the first C significant-digit representation that round-trips.
-        for (unsigned char digits = 1; digits <= f->roundtrip_digits; ++digits) {
-            count = std::sprintf(temporary, "%.*g", (int) digits, (double) f->input);
-            if (count < 0 || (T) std::strtod(temporary, 0) == f->input) break;
+struct native_real_write_callbacks {
+    static unsigned long native_real_write(void* state) {
+        RealFixture<T>* f = (RealFixture<T>*) state;
+        char temporary[TEXT_CAPACITY];
+        int count = -1;
+        if ((f->format & FORMAT_NOTATION_MASK) == FORMAT_FIXED) {
+            count = std::sprintf(temporary, "%.*f", (int) f->precision, (double) f->input);
+        } else if ((f->format & FORMAT_NOTATION_MASK) == FORMAT_SCIENTIFIC) {
+            count = std::sprintf(temporary, "%.*e", (int) f->precision, (double) f->input);
+        } else {
+            // Find the first C significant-digit representation that round-trips.
+            for (unsigned char digits = 1; digits <= f->roundtrip_digits; ++digits) {
+                count = std::sprintf(temporary, "%.*g", (int) digits, (double) f->input);
+                if (count < 0 || (T) std::strtod(temporary, 0) == f->input) break;
+            }
         }
-    }
-    if (count < 0) f->status = NATIVE_RANGE;
-    else {
-        normalize_exponent(temporary);
-        size_t length = 0;
-        while (temporary[length] != 0) ++length;
-        if (length >= f->capacity) f->status = NATIVE_CAPACITY;
+        if (count < 0) f->status = NATIVE_RANGE;
         else {
-            copy_text(f->encoded, (const unsigned char*) temporary);
-            f->status = NATIVE_OK;
+            normalize_exponent(temporary);
+            size_t length = 0;
+            while (temporary[length] != 0) ++length;
+            if (length >= f->capacity) f->status = NATIVE_CAPACITY;
+            else {
+                copy_text(f->encoded, (const unsigned char*) temporary);
+                f->status = NATIVE_OK;
+            }
         }
+        return text_digest(f->encoded, f->capacity, f->status);
     }
-    return text_digest(f->encoded, f->capacity, f->status);
-}
 
-template<typename T>
-static unsigned long catalyst_real_write(void* state) {
-    RealFixture<T>* f = (RealFixture<T>*) state;
-    f->status = f->write(f->input, f->format, f->precision, f->encoded, f->capacity).status;
-    return text_digest(f->encoded, f->capacity, f->status);
-}
+    static unsigned long catalyst_real_write(void* state) {
+        RealFixture<T>* f = (RealFixture<T>*) state;
+        f->status = f->write(f->input, f->format, f->precision, f->encoded, f->capacity).status;
+        return text_digest(f->encoded, f->capacity, f->status);
+    }
+};
 
 template<typename T>
 static BOOL matches(const RealFixture<T>* a, const RealFixture<T>* b) {
@@ -617,16 +620,16 @@ static void integer_workloads(const char* parse_name, const char* write_name, T 
         }
         copy_text(f.text, f.encoded);
         reset_bytes(f.encoded, TEXT_CAPACITY);
-        benchmark(parse_name, variants[i], native_parse_step<T, U>, catalyst_parse_step<T, U>, &f, NATIVE_OK, summary);
-        benchmark(write_name, variants[i], native_write_step<T, U>, catalyst_write_step<T, U>, &f, NATIVE_OK, summary);
+        benchmark(parse_name, variants[i], &native_parse_step_callbacks<T, U>::native_parse_step, &native_parse_step_callbacks<T, U>::catalyst_parse_step, &f, NATIVE_OK, summary);
+        benchmark(write_name, variants[i], &native_parse_step_callbacks<T, U>::native_write_step, &native_parse_step_callbacks<T, U>::catalyst_write_step, &f, NATIVE_OK, summary);
     }
     f.format = FORMAT_DEFAULT;
     f.text[0] = 0x31;
     f.text[1] = 0x78;
     f.text[2] = 0;
-    benchmark(parse_name, "malformed", native_parse_step<T, U>, catalyst_parse_step<T, U>, &f, NATIVE_MALFORMED, summary);
+    benchmark(parse_name, "malformed", &native_parse_step_callbacks<T, U>::native_parse_step, &native_parse_step_callbacks<T, U>::catalyst_parse_step, &f, NATIVE_MALFORMED, summary);
     f.capacity = 1;
-    benchmark(write_name, "capacity", native_write_step<T, U>, catalyst_write_step<T, U>, &f, NATIVE_CAPACITY, summary);
+    benchmark(write_name, "capacity", &native_parse_step_callbacks<T, U>::native_write_step, &native_parse_step_callbacks<T, U>::catalyst_write_step, &f, NATIVE_CAPACITY, summary);
 }
 
 static void logical_workloads(Summary* summary) {
@@ -664,19 +667,19 @@ static void real_workloads(const char* parse_name, const char* write_name, BYTE 
     reset_bytes(f.text, TEXT_CAPACITY);
     reset_bytes(f.encoded, TEXT_CAPACITY);
     copy_text(f.text, ordinary);
-    benchmark(parse_name, "ordinary", native_real_parse<T>, catalyst_real_parse<T>, &f, NATIVE_OK, summary);
+    benchmark(parse_name, "ordinary", &native_real_parse_callbacks<T>::native_real_parse, &native_real_parse_callbacks<T>::catalyst_real_parse, &f, NATIVE_OK, summary);
     copy_text(f.text, difficult);
-    benchmark(parse_name, "subnormal", native_real_parse<T>, catalyst_real_parse<T>, &f, NATIVE_OK, summary);
+    benchmark(parse_name, "subnormal", &native_real_parse_callbacks<T>::native_real_parse, &native_real_parse_callbacks<T>::catalyst_real_parse, &f, NATIVE_OK, summary);
     f.input = (T) 0.1;
-    benchmark(write_name, "shortest", native_real_write<T>, catalyst_real_write<T>, &f, NATIVE_OK, summary);
+    benchmark(write_name, "shortest", &native_real_write_callbacks<T>::native_real_write, &native_real_write_callbacks<T>::catalyst_real_write, &f, NATIVE_OK, summary);
     f.input = (T) 96.25;
     f.format = (FORMAT) (FORMAT_FIXED | FORMAT_TRAILING_ZEROS);
     f.precision = 3;
-    benchmark(write_name, "fixed 3", native_real_write<T>, catalyst_real_write<T>, &f, NATIVE_OK, summary);
+    benchmark(write_name, "fixed 3", &native_real_write_callbacks<T>::native_real_write, &native_real_write_callbacks<T>::catalyst_real_write, &f, NATIVE_OK, summary);
     f.input = (T) 1250;
     f.format = (FORMAT) (FORMAT_SCIENTIFIC | FORMAT_TRAILING_ZEROS);
     f.precision = 2;
-    benchmark(write_name, "scientific 2", native_real_write<T>, catalyst_real_write<T>, &f, NATIVE_OK, summary);
+    benchmark(write_name, "scientific 2", &native_real_write_callbacks<T>::native_real_write, &native_real_write_callbacks<T>::catalyst_real_write, &f, NATIVE_OK, summary);
 }
 #endif
 

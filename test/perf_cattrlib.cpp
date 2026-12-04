@@ -594,15 +594,20 @@ template<class API> struct Worker {
     Status outcome;
 };
 
-template<class API> static void worker_entry(POINTERW args) {
-    Worker<API>* worker = (Worker<API>*) args;
-    for (;;) {
-        worker->outcome = API::dispatcher_wait(worker->dispatcher, CATALYST_NUINT_MAX);
-        if (worker->outcome != STATUS_CODE_SUCCESS) return;
-        worker->outcome = API::dispatcher_poll(worker->dispatcher);
-        if (worker->outcome != STATUS_CODE_SUCCESS && worker->outcome != STATUS_CODE_SUCCESS_NOOP) return;
+// Open Watcom cannot reliably take the address of a free function template specialization.
+// Static members of class templates preserve the same typed callback dispatch.
+template<class API>
+struct worker_entry_callbacks {
+    static void worker_entry(POINTERW args) {
+        Worker<API>* worker = (Worker<API>*) args;
+        for (;;) {
+            worker->outcome = API::dispatcher_wait(worker->dispatcher, CATALYST_NUINT_MAX);
+            if (worker->outcome != STATUS_CODE_SUCCESS) return;
+            worker->outcome = API::dispatcher_poll(worker->dispatcher);
+            if (worker->outcome != STATUS_CODE_SUCCESS && worker->outcome != STATUS_CODE_SUCCESS_NOOP) return;
+        }
     }
-}
+};
 
 template<class API> struct Producer {
     typename API::Dispatcher* dispatcher;
@@ -610,13 +615,16 @@ template<class API> struct Producer {
     CallbackCount count;
 };
 
-template<class API> static void producer_entry(POINTERW arguments) {
-    Producer<API>* producer = (Producer<API>*) arguments;
-    for (unsigned long i = 0; i < producer->calls; ++i) {
-        expect(API::dispatcher_submit(producer->dispatcher, increment, &producer->count,
-            i + 1 == producer->calls || (i & 1UL) != 0 ? TRUE : FALSE, CATALYST_NUINT_MAX), STATUS_CODE_SUCCESS);
+template<class API>
+struct producer_entry_callbacks {
+    static void producer_entry(POINTERW arguments) {
+        Producer<API>* producer = (Producer<API>*) arguments;
+        for (unsigned long i = 0; i < producer->calls; ++i) {
+            expect(API::dispatcher_submit(producer->dispatcher, increment, &producer->count,
+                i + 1 == producer->calls || (i & 1UL) != 0 ? TRUE : FALSE, CATALYST_NUINT_MAX), STATUS_CODE_SUCCESS);
+        }
     }
-}
+};
 
 /* Shared benchmark-only handoff: fill the entire priority batch before
  * allowing selection, and wait for its drain before reusing arguments. */
@@ -628,20 +636,23 @@ template<class API> struct PriorityWorker {
     Flag ready;
 };
 
-template<class API> static void priority_worker_entry(POINTERW args) {
-    PriorityWorker<API>* worker = (PriorityWorker<API>*) args;
-    for (unsigned long i = 0; i < worker->calls; ++i) {
-        monitor_lock(&worker->gate);
-        while (!worker->ready) monitor_wait(&worker->gate);
-        monitor_unlock(&worker->gate);
-        for (NUINT j = 0; j < worker->capacity; ++j)
-            expect(API::dispatcher_poll(worker->dispatcher), STATUS_CODE_SUCCESS);
-        monitor_lock(&worker->gate);
-        worker->ready = FALSE;
-        monitor_notify(&worker->gate);
-        monitor_unlock(&worker->gate);
+template<class API>
+struct priority_worker_entry_callbacks {
+    static void priority_worker_entry(POINTERW args) {
+        PriorityWorker<API>* worker = (PriorityWorker<API>*) args;
+        for (unsigned long i = 0; i < worker->calls; ++i) {
+            monitor_lock(&worker->gate);
+            while (!worker->ready) monitor_wait(&worker->gate);
+            monitor_unlock(&worker->gate);
+            for (NUINT j = 0; j < worker->capacity; ++j)
+                expect(API::dispatcher_poll(worker->dispatcher), STATUS_CODE_SUCCESS);
+            monitor_lock(&worker->gate);
+            worker->ready = FALSE;
+            monitor_notify(&worker->gate);
+            monitor_unlock(&worker->gate);
+        }
     }
-}
+};
 
 enum Kind {
     EVENT_LIFECYCLE, EVENT_GROW, EVENT_REUSE, EVENT_REMOVE_FIRST, EVENT_MISS, EVENT_INVOKE,
@@ -834,7 +845,7 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
         worker.calls = calls;
         worker.ready = FALSE;
         monitor_init(&worker.gate);
-        expect(API::thread_create(&thread, &process, priority_worker_entry<API>, &worker), STATUS_CODE_SUCCESS);
+        expect(API::thread_create(&thread, &process, &priority_worker_entry_callbacks<API>::priority_worker_entry, &worker), STATUS_CODE_SUCCESS);
         expect(API::dispatcher_create(&dispatcher, &thread, b->capacity, TRUE), STATUS_CODE_SUCCESS);
         expect(API::thread_start(&thread), STATUS_CODE_SUCCESS);
         PriorityArgument arguments[native_max_capacity];
@@ -868,7 +879,7 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
         Worker<API> worker;
         worker.dispatcher = &dispatcher;
         worker.outcome = STATUS_CODE_ERROR;
-        expect(API::thread_create(&thread, &process, worker_entry<API>, &worker), STATUS_CODE_SUCCESS);
+        expect(API::thread_create(&thread, &process, &worker_entry_callbacks<API>::worker_entry, &worker), STATUS_CODE_SUCCESS);
         expect(API::dispatcher_create(&dispatcher, &thread, b->capacity), STATUS_CODE_SUCCESS);
         expect(API::thread_start(&thread), STATUS_CODE_SUCCESS);
         Thread producers[4];
@@ -877,7 +888,7 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
             contexts[i].dispatcher = &dispatcher;
             contexts[i].calls = calls;
             for (Octet j = 0; j < (Octet) 3; ++j) contexts[i].count.bytes[j] = 0;
-            expect(API::thread_create(&producers[i], &process, producer_entry<API>, &contexts[i]), STATUS_CODE_SUCCESS);
+            expect(API::thread_create(&producers[i], &process, &producer_entry_callbacks<API>::producer_entry, &contexts[i]), STATUS_CODE_SUCCESS);
         }
         start = now_seconds();
         for (Octet i = 0; i < (Octet) 4; ++i) expect(API::thread_start(&producers[i]), STATUS_CODE_SUCCESS);
@@ -901,7 +912,7 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
             Worker<API> worker;
             worker.dispatcher = &dispatcher;
             worker.outcome = STATUS_CODE_ERROR;
-            expect(API::thread_create(&thread, &process, worker_entry<API>, &worker), STATUS_CODE_SUCCESS);
+            expect(API::thread_create(&thread, &process, &worker_entry_callbacks<API>::worker_entry, &worker), STATUS_CODE_SUCCESS);
             expect(API::dispatcher_create(&dispatcher, &thread, b->capacity), STATUS_CODE_SUCCESS);
             expect(API::thread_start(&thread), STATUS_CODE_SUCCESS);
             start = now_seconds();
@@ -923,7 +934,7 @@ template<class API> static double measure(const Benchmark* b, unsigned long call
         Flag remote = b->kind == SYNC_ROUNDTRIP || b->kind == BATCH_FIFO ? TRUE : FALSE;
         Flag pending = b->kind == PENDING_TIMEOUT || b->kind == FULL_ADMISSION ? TRUE : FALSE;
         if (remote || pending) {
-            expect(API::thread_create(&thread, &process, worker_entry<API>, &worker), STATUS_CODE_SUCCESS);
+            expect(API::thread_create(&thread, &process, &worker_entry_callbacks<API>::worker_entry, &worker), STATUS_CODE_SUCCESS);
         } else {
             expect(API::thread_current(&thread, &process), STATUS_CODE_SUCCESS);
         }

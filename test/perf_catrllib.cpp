@@ -563,102 +563,101 @@ static BOOL verify_collection(CollectionTrial<API>& t) {
     return TRUE;
 }
 
+// Open Watcom cannot reliably take the address of a free function template specialization.
+// Static members of class templates preserve the same typed callback dispatch.
 template<typename API>
-static BOOL op_lifecycle(CollectionTrial<API>* t) {
-    typename API::Data c;
-    API::init(c, t->width);
-    BOOL ok = API::expand(c, (NUINT) (t->n + 1));
-    if (ok) {
-        ok = observe_storage(API::keys(c), (NUINT) (t->n + 1), t->width);
-        if (ok && t->mapped)
-            ok = observe_storage(API::values(c), (NUINT) (t->n + 1), t->width);
+struct op_lifecycle_callbacks {
+    static BOOL op_lifecycle(CollectionTrial<API>* t) {
+        typename API::Data c;
+        API::init(c, t->width);
+        BOOL ok = API::expand(c, (NUINT) (t->n + 1));
+        if (ok) {
+            ok = observe_storage(API::keys(c), (NUINT) (t->n + 1), t->width);
+            if (ok && t->mapped)
+                ok = observe_storage(API::values(c), (NUINT) (t->n + 1), t->width);
+        }
+        BOOL released = API::release(c);
+        return ok && released && API::capacity(c) == 0 && API::count(c) == 0 &&
+            API::released(c) ? TRUE : FALSE;
     }
-    BOOL released = API::release(c);
-    return ok && released && API::capacity(c) == 0 && API::count(c) == 0 &&
-        API::released(c) ? TRUE : FALSE;
-}
 
-template<typename API>
-static BOOL op_empty_lifecycle(CollectionTrial<API>* t) {
-    typename API::Data c;
-    API::init(c, t->width);
-    return API::release(c);
-}
+    static BOOL op_empty_lifecycle(CollectionTrial<API>* t) {
+        typename API::Data c;
+        API::init(c, t->width);
+        return API::release(c);
+    }
 
-template<typename API>
-static BOOL op_capacity(CollectionTrial<API>* t) {
-    return API::expand(t->data, (NUINT) ((t->n + 1) * 2)) && API::shrink(t->data) ? TRUE : FALSE;
-}
+    static BOOL op_capacity(CollectionTrial<API>* t) {
+        return API::expand(t->data, (NUINT) ((t->n + 1) * 2)) && API::shrink(t->data) ? TRUE : FALSE;
+    }
 
-template<typename API>
-static BOOL op_expand_noop(CollectionTrial<API>* t) { return API::expand(t->data, (NUINT) (t->n + 1)); }
+    static BOOL op_expand_noop(CollectionTrial<API>* t) { return API::expand(t->data, (NUINT) (t->n + 1)); }
 
-template<typename API>
-static BOOL op_clear(CollectionTrial<API>* t) {
-    API::clear(t->data);
-    return populate(t);
-}
+    static BOOL op_clear(CollectionTrial<API>* t) {
+        API::clear(t->data);
+        return populate(t);
+    }
 
-template<typename API>
-static BOOL op_contains_hit(CollectionTrial<API>* t) { return API::contains(t->data, t->key); }
-template<typename API>
-static BOOL op_contains_miss(CollectionTrial<API>* t) { return !API::contains(t->data, t->key) ? TRUE : FALSE; }
-template<typename API>
-static BOOL op_add_duplicate(CollectionTrial<API>* t) { return !API::add(t->data, t->key, t->value) ? TRUE : FALSE; }
-template<typename API>
-static BOOL op_remove_missing(CollectionTrial<API>* t) { return !API::remove(t->data, t->key) ? TRUE : FALSE; }
-template<typename API>
-static BOOL op_add_remove(CollectionTrial<API>* t) {
-    return API::add(t->data, t->key, t->value) && API::remove(t->data, t->key) ? TRUE : FALSE;
-}
-template<typename API>
-static BOOL op_remove_front(CollectionTrial<API>* t) {
-    // Removing the first element moves the last into its place. Re-adding
-    // the removed element swaps those positions; the next cycle reverses it.
-    const BYTE* key = t->flipped ? t->lastKey : t->key;
-    const BYTE* value = t->flipped ? t->lastValue : t->value;
-    if (!API::remove(t->data, key) || !API::add(t->data, key, value)) return FALSE;
-    t->flipped = t->flipped ? FALSE : TRUE;
-    return TRUE;
-}
-template<typename API>
-static BOOL op_map_get(CollectionTrial<API>* t) {
-    BYTE* p = API::get(t->data, t->key);
-    if (p == 0) return FALSE;
-    observed = p[0];
-    return p[0] == t->value[0] ? TRUE : FALSE;
-}
-template<typename API>
-static BOOL op_map_get_miss(CollectionTrial<API>* t) { return API::get(t->data, t->key) == 0 ? TRUE : FALSE; }
-template<typename API>
-static BOOL op_map_set(CollectionTrial<API>* t) {
-    if (!API::set(t->data, t->key, t->alternate)) return FALSE;
-    if (!observe_storage(API::values(t->data) + (NUINT) (t->index * t->width), 1, t->width)) return FALSE;
-    return API::set(t->data, t->key, t->value);
-}
-template<typename API>
-static BOOL op_map_set_miss(CollectionTrial<API>* t) { return !API::set(t->data, t->key, t->value) ? TRUE : FALSE; }
-template<typename API>
-static BOOL op_array_add(CollectionTrial<API>* t) {
-    return API::add(t->data, t->key, t->value) && API::remove(t->data, t->n) ? TRUE : FALSE;
-}
-template<typename API>
-static BOOL op_array_insert(CollectionTrial<API>* t) {
-    return API::insert(t->data, t->index, t->key) && API::remove(t->data, t->index) ? TRUE : FALSE;
-}
-template<typename API>
-static BOOL op_array_get(CollectionTrial<API>* t) {
-    BYTE* p = API::get(t->data, t->index);
-    if (p == 0) return FALSE;
-    observed = p[0];
-    return p[0] == t->key[0] ? TRUE : FALSE;
-}
-template<typename API>
-static BOOL op_array_set(CollectionTrial<API>* t) {
-    if (!API::set(t->data, t->index, t->alternate)) return FALSE;
-    if (!observe_storage(API::keys(t->data) + (NUINT) (t->index * t->width), 1, t->width)) return FALSE;
-    return API::set(t->data, t->index, t->key);
-}
+    static BOOL op_contains_hit(CollectionTrial<API>* t) { return API::contains(t->data, t->key); }
+
+    static BOOL op_contains_miss(CollectionTrial<API>* t) { return !API::contains(t->data, t->key) ? TRUE : FALSE; }
+
+    static BOOL op_add_duplicate(CollectionTrial<API>* t) { return !API::add(t->data, t->key, t->value) ? TRUE : FALSE; }
+
+    static BOOL op_remove_missing(CollectionTrial<API>* t) { return !API::remove(t->data, t->key) ? TRUE : FALSE; }
+
+    static BOOL op_add_remove(CollectionTrial<API>* t) {
+        return API::add(t->data, t->key, t->value) && API::remove(t->data, t->key) ? TRUE : FALSE;
+    }
+
+    static BOOL op_remove_front(CollectionTrial<API>* t) {
+        // Removing the first element moves the last into its place. Re-adding
+        // the removed element swaps those positions; the next cycle reverses it.
+        const BYTE* key = t->flipped ? t->lastKey : t->key;
+        const BYTE* value = t->flipped ? t->lastValue : t->value;
+        if (!API::remove(t->data, key) || !API::add(t->data, key, value)) return FALSE;
+        t->flipped = t->flipped ? FALSE : TRUE;
+        return TRUE;
+    }
+
+    static BOOL op_map_get(CollectionTrial<API>* t) {
+        BYTE* p = API::get(t->data, t->key);
+        if (p == 0) return FALSE;
+        observed = p[0];
+        return p[0] == t->value[0] ? TRUE : FALSE;
+    }
+
+    static BOOL op_map_get_miss(CollectionTrial<API>* t) { return API::get(t->data, t->key) == 0 ? TRUE : FALSE; }
+
+    static BOOL op_map_set(CollectionTrial<API>* t) {
+        if (!API::set(t->data, t->key, t->alternate)) return FALSE;
+        if (!observe_storage(API::values(t->data) + (NUINT) (t->index * t->width), 1, t->width)) return FALSE;
+        return API::set(t->data, t->key, t->value);
+    }
+
+    static BOOL op_map_set_miss(CollectionTrial<API>* t) { return !API::set(t->data, t->key, t->value) ? TRUE : FALSE; }
+
+    static BOOL op_array_add(CollectionTrial<API>* t) {
+        return API::add(t->data, t->key, t->value) && API::remove(t->data, t->n) ? TRUE : FALSE;
+    }
+
+    static BOOL op_array_insert(CollectionTrial<API>* t) {
+        return API::insert(t->data, t->index, t->key) && API::remove(t->data, t->index) ? TRUE : FALSE;
+    }
+
+    static BOOL op_array_get(CollectionTrial<API>* t) {
+        BYTE* p = API::get(t->data, t->index);
+        if (p == 0) return FALSE;
+        observed = p[0];
+        return p[0] == t->key[0] ? TRUE : FALSE;
+    }
+
+    static BOOL op_array_set(CollectionTrial<API>* t) {
+        if (!API::set(t->data, t->index, t->alternate)) return FALSE;
+        if (!observe_storage(API::keys(t->data) + (NUINT) (t->index * t->width), 1, t->width)) return FALSE;
+        return API::set(t->data, t->index, t->key);
+    }
+};
 
 static BOOL elapsed(std::clock_t start, unsigned long* ticks) {
     const std::clock_t end = std::clock();
@@ -763,23 +762,25 @@ static void report_unavailable(const char* name, Summary& summary) {
 
 
 template<typename API>
-static Measurement measure_collection(CollectionTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    t.flipped = FALSE;
-    API::init(t.data, t.width);
-    BOOL ok = API::expand(t.data, (NUINT) (t.n + 1));
-    if (ok && t.populate) ok = populate(&t);
-    BOOL (*volatile operation)(CollectionTrial<API>*) = t.operation;
-    const std::clock_t start = std::clock();
-    for (unsigned long i = 0; ok && i < calls; ++i) {
-        ok = operation(&t);
-        observed = (BYTE) ok;
+struct measure_collection_callbacks {
+    static Measurement measure_collection(CollectionTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        t.flipped = FALSE;
+        API::init(t.data, t.width);
+        BOOL ok = API::expand(t.data, (NUINT) (t.n + 1));
+        if (ok && t.populate) ok = populate(&t);
+        BOOL (*volatile operation)(CollectionTrial<API>*) = t.operation;
+        const std::clock_t start = std::clock();
+        for (unsigned long i = 0; ok && i < calls; ++i) {
+            ok = operation(&t);
+            observed = (BYTE) ok;
+        }
+        BOOL clockOk = elapsed(start, ticks);
+        if (ok && verify) ok = verify_collection(t);
+        if (!API::release(t.data)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
-    BOOL clockOk = elapsed(start, ticks);
-    if (ok && verify) ok = verify_collection(t);
-    if (!API::release(t.data)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+};
 
 // ------------------------------------------------------------
 // File: ownership transfer and callback-resolved borrowed views.
@@ -860,57 +861,58 @@ struct FileTrial {
 };
 
 template<typename API>
-static BOOL file_cycle(FileTrial<API>* t) {
-    typename API::Array m, d;
-    BOOL ok = file_sources<API>(m, d, t->n);
-    if (ok) {
-        typename API::Data f;
-        API::init(f, m, d);
-        ok = API::bytes(m) == 0 && API::bytes(d) == 0;
-        if (!API::release(f)) ok = FALSE;
-    }
-    if (!API::release_array(m)) ok = FALSE;
-    if (!API::release_array(d)) ok = FALSE;
-    return ok;
-}
-
-template<typename API>
-static Measurement measure_file(FileTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    BOOL ok = TRUE;
-    typename API::Array m, d, out;
-    typename API::Data f;
-    API::array_init(m); API::array_init(d); API::array_init(out);
-    BOOL active = FALSE;
-    if (t.kind != FILE_LIFECYCLE) {
-        ok = file_sources<API>(m, d, t.n);
+struct file_cycle_callbacks {
+    static BOOL file_cycle(FileTrial<API>* t) {
+        typename API::Array m, d;
+        BOOL ok = file_sources<API>(m, d, t->n);
         if (ok) {
+            typename API::Data f;
             API::init(f, m, d);
-            active = TRUE;
+            ok = API::bytes(m) == 0 && API::bytes(d) == 0;
+            if (!API::release(f)) ok = FALSE;
         }
+        if (!API::release_array(m)) ok = FALSE;
+        if (!API::release_array(d)) ok = FALSE;
+        return ok;
     }
-    BOOL (*volatile cycle)(FileTrial<API>*) = file_cycle<API>;
-    const std::clock_t start = std::clock();
-    for (unsigned long i = 0; ok && i < calls; ++i) {
-        if (t.kind == FILE_LIFECYCLE) ok = cycle(&t);
-        else if (t.kind == FILE_MISS) ok = !API::get(f, t.n, out) ? TRUE : FALSE;
-        else {
-            ok = API::get(f, (NUINT) (t.n - 1), out);
-            if (ok && API::bytes(out) != 0) observed = API::bytes(out)[0];
-            else ok = FALSE;
+
+    static Measurement measure_file(FileTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        BOOL ok = TRUE;
+        typename API::Array m, d, out;
+        typename API::Data f;
+        API::array_init(m); API::array_init(d); API::array_init(out);
+        BOOL active = FALSE;
+        if (t.kind != FILE_LIFECYCLE) {
+            ok = file_sources<API>(m, d, t.n);
+            if (ok) {
+                API::init(f, m, d);
+                active = TRUE;
+            }
         }
-        observed = (BYTE) ok;
+        BOOL (*volatile cycle)(FileTrial<API>*) = &file_cycle_callbacks<API>::file_cycle;
+        const std::clock_t start = std::clock();
+        for (unsigned long i = 0; ok && i < calls; ++i) {
+            if (t.kind == FILE_LIFECYCLE) ok = cycle(&t);
+            else if (t.kind == FILE_MISS) ok = !API::get(f, t.n, out) ? TRUE : FALSE;
+            else {
+                ok = API::get(f, (NUINT) (t.n - 1), out);
+                if (ok && API::bytes(out) != 0) observed = API::bytes(out)[0];
+                else ok = FALSE;
+            }
+            observed = (BYTE) ok;
+        }
+        BOOL clockOk = elapsed(start, ticks);
+        if (ok && verify && t.kind == FILE_HIT)
+            ok = API::count(out) == 2 && API::bytes(out)[0] == (BYTE) ((t.n - 1) ^ 0xA5) &&
+                API::bytes(out)[1] == (BYTE) (t.n ^ 0xA5) ? TRUE : FALSE;
+        if (ok && verify && t.kind == FILE_MISS) ok = API::bytes(out) == 0 && API::count(out) == 0 ? TRUE : FALSE;
+        if (active && !API::release(f)) ok = FALSE;
+        if (!API::release_array(m)) ok = FALSE;
+        if (!API::release_array(d)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
-    BOOL clockOk = elapsed(start, ticks);
-    if (ok && verify && t.kind == FILE_HIT)
-        ok = API::count(out) == 2 && API::bytes(out)[0] == (BYTE) ((t.n - 1) ^ 0xA5) &&
-            API::bytes(out)[1] == (BYTE) (t.n ^ 0xA5) ? TRUE : FALSE;
-    if (ok && verify && t.kind == FILE_MISS) ok = API::bytes(out) == 0 && API::count(out) == 0 ? TRUE : FALSE;
-    if (active && !API::release(f)) ok = FALSE;
-    if (!API::release_array(m)) ok = FALSE;
-    if (!API::release_array(d)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+};
 
 // ------------------------------------------------------------
 // Stream: C heap ring and spare buffer with equivalent retention.
@@ -1008,64 +1010,65 @@ struct StreamTrial {
 };
 
 template<typename API>
-static BOOL stream_cycle(StreamTrial<API>* t) {
-    typename API::Data s;
-    BOOL ok = API::init(s, t->lifetime);
-    if (ok) ok = API::release(s);
-    return ok;
-}
+struct stream_cycle_callbacks {
+    static BOOL stream_cycle(StreamTrial<API>* t) {
+        typename API::Data s;
+        BOOL ok = API::init(s, t->lifetime);
+        if (ok) ok = API::release(s);
+        return ok;
+    }
 
-template<typename API>
-static Measurement measure_stream(StreamTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    typename API::Data s;
-    BOOL active = FALSE, ok = TRUE;
-    BYTE* retained[3] = { 0, 0, 0 };
-    BYTE expected[3] = { 0, 0, 0 };
-    NUINT lengths[3] = { 0, 0, 0 };
-    NUINT cursor = 0;
-    BYTE counter = 0;
-    if (t.kind != STREAM_LIFECYCLE) {
-        ok = API::init(s, t.lifetime);
-        active = ok;
-        // Prime all retained slots and the spare before measuring reuse.
-        for (NUINT i = 0; ok && i <= t.lifetime; ++i) {
-            BYTE* p = 0;
-            ok = API::next(s, t.size, &p);
-            ++counter;
+    static Measurement measure_stream(StreamTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        typename API::Data s;
+        BOOL active = FALSE, ok = TRUE;
+        BYTE* retained[3] = { 0, 0, 0 };
+        BYTE expected[3] = { 0, 0, 0 };
+        NUINT lengths[3] = { 0, 0, 0 };
+        NUINT cursor = 0;
+        BYTE counter = 0;
+        if (t.kind != STREAM_LIFECYCLE) {
+            ok = API::init(s, t.lifetime);
+            active = ok;
+            // Prime all retained slots and the spare before measuring reuse.
+            for (NUINT i = 0; ok && i <= t.lifetime; ++i) {
+                BYTE* p = 0;
+                ok = API::next(s, t.size, &p);
+                ++counter;
+            }
         }
-    }
-    BOOL (*volatile cycle)(StreamTrial<API>*) = stream_cycle<API>;
-    const std::clock_t start = std::clock();
-    for (unsigned long i = 0; ok && i < calls; ++i) {
-        if (t.kind == STREAM_LIFECYCLE) ok = cycle(&t);
-        else {
-            NUINT size = t.kind == STREAM_VARIABLE && (i & 1) ? (NUINT) (t.size / 4) : t.size;
-            BYTE* p = 0;
-            ok = API::next(s, size, &p);
-            ++counter;
-            if (ok && p != 0) {
-                observed = p[0];
-                if (size != 0 && (p[0] != counter || p[size - 1] != counter)) ok = FALSE;
-                retained[cursor] = p; expected[cursor] = counter; lengths[cursor] = size;
-                if (++cursor == t.lifetime) cursor = 0;
-            } else ok = FALSE;
+        BOOL (*volatile cycle)(StreamTrial<API>*) = &stream_cycle_callbacks<API>::stream_cycle;
+        const std::clock_t start = std::clock();
+        for (unsigned long i = 0; ok && i < calls; ++i) {
+            if (t.kind == STREAM_LIFECYCLE) ok = cycle(&t);
+            else {
+                NUINT size = t.kind == STREAM_VARIABLE && (i & 1) ? (NUINT) (t.size / 4) : t.size;
+                BYTE* p = 0;
+                ok = API::next(s, size, &p);
+                ++counter;
+                if (ok && p != 0) {
+                    observed = p[0];
+                    if (size != 0 && (p[0] != counter || p[size - 1] != counter)) ok = FALSE;
+                    retained[cursor] = p; expected[cursor] = counter; lengths[cursor] = size;
+                    if (++cursor == t.lifetime) cursor = 0;
+                } else ok = FALSE;
+            }
+            observed = (BYTE) ok;
         }
-        observed = (BYTE) ok;
-    }
-    BOOL clockOk = elapsed(start, ticks);
-    if (ok && verify && active) {
-        for (NUINT i = 0; i < t.lifetime; ++i) {
-            if (retained[i] == 0) continue;
-            for (NUINT j = 0; j < lengths[i]; ++j)
-                if (retained[i][j] != expected[i]) ok = FALSE;
-            for (NUINT j = 0; j < i; ++j)
-                if (retained[i] == retained[j]) ok = FALSE;
+        BOOL clockOk = elapsed(start, ticks);
+        if (ok && verify && active) {
+            for (NUINT i = 0; i < t.lifetime; ++i) {
+                if (retained[i] == 0) continue;
+                for (NUINT j = 0; j < lengths[i]; ++j)
+                    if (retained[i][j] != expected[i]) ok = FALSE;
+                for (NUINT j = 0; j < i; ++j)
+                    if (retained[i] == retained[j]) ok = FALSE;
+            }
         }
+        if (active && !API::release(s)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
-    if (active && !API::release(s)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+};
 
 static void report_failure(const char* label, Measurement result, Summary& summary) {
     if (result == MEASURE_CLOCK) report_unavailable(label, summary);
@@ -1212,12 +1215,12 @@ static void collection_fixture(CollectionTrial<API>& t, NUINT n, NUINT width, Po
 
 template<typename Native, typename Catalyst>
 static void collection_cases(const char* heading, Position position, BOOL mapped, BOOL populated, BOOL (*nOp)(CollectionTrial<Native>*), BOOL (*cOp)(CollectionTrial<Catalyst>*), Summary& summary, NUINT onlyWidth = 0) {
-    if (nOp == op_empty_lifecycle<Native> && onlyWidth > 1) return;
+    if (nOp == &op_lifecycle_callbacks<Native>::op_empty_lifecycle && onlyWidth > 1) return;
     std::printf("\n%s\n", heading);
     for (BYTE w = 0; w < sizeof(widths) / sizeof(widths[0]); ++w) {
         if (onlyWidth != 0 && widths[w] != onlyWidth) continue;
         for (BYTE i = 0; i < sizeof(counts) / sizeof(counts[0]); ++i) {
-            if (nOp == op_empty_lifecycle<Native> && (w != 0 || i != 0)) continue;
+            if (nOp == &op_lifecycle_callbacks<Native>::op_empty_lifecycle && (w != 0 || i != 0)) continue;
             NUINT n = counts[i], width = widths[w];
             CollectionTrial<Native> native;
             CollectionTrial<Catalyst> comparison;
@@ -1225,84 +1228,84 @@ static void collection_cases(const char* heading, Position position, BOOL mapped
             collection_fixture(comparison, n, width, position, mapped, populated, cOp);
             char label[40];
             std::sprintf(label, "%lu elements x %lu B", (unsigned long) (populated ? n : 0), (unsigned long) width);
-            if (nOp == op_lifecycle<Native>) std::sprintf(label, "capacity %lu x %lu B", (unsigned long) (n + 1), (unsigned long) width);
-            benchmark_case(label, native, comparison, measure_collection<Native>, measure_collection<Catalyst>, 67108864UL, summary);
+            if (nOp == &op_lifecycle_callbacks<Native>::op_lifecycle) std::sprintf(label, "capacity %lu x %lu B", (unsigned long) (n + 1), (unsigned long) width);
+            benchmark_case(label, native, comparison, &measure_collection_callbacks<Native>::measure_collection, &measure_collection_callbacks<Catalyst>::measure_collection, 67108864UL, summary);
         }
     }
 }
 
 static void benchmark_set(Summary& summary) {
     std::printf("\nSet (contiguous C reference)\n");
-    collection_cases<NativeSet, CatalystSet>("catrl_set_init + free (empty)", FIRST, FALSE, FALSE, op_empty_lifecycle<NativeSet>, op_empty_lifecycle<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_init + expand + free", FIRST, FALSE, FALSE, op_lifecycle<NativeSet>, op_lifecycle<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_expand + shrink (preserve contents)", FIRST, FALSE, TRUE, op_capacity<NativeSet>, op_capacity<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_expand (no-op)", FIRST, FALSE, TRUE, op_expand_noop<NativeSet>, op_expand_noop<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_clear + refill", FIRST, FALSE, TRUE, op_clear<NativeSet>, op_clear<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_contains (first)", FIRST, FALSE, TRUE, op_contains_hit<NativeSet>, op_contains_hit<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_contains (last)", LAST, FALSE, TRUE, op_contains_hit<NativeSet>, op_contains_hit<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_contains (absent)", ABSENT, FALSE, TRUE, op_contains_miss<NativeSet>, op_contains_miss<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_add + remove (new key)", ABSENT, FALSE, TRUE, op_add_remove<NativeSet>, op_add_remove<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_remove + add (first)", FIRST, FALSE, TRUE, op_remove_front<NativeSet>, op_remove_front<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_add (duplicate)", LAST, FALSE, TRUE, op_add_duplicate<NativeSet>, op_add_duplicate<CatalystSet>, summary);
-    collection_cases<NativeSet, CatalystSet>("catrl_set_remove (absent)", ABSENT, FALSE, TRUE, op_remove_missing<NativeSet>, op_remove_missing<CatalystSet>, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_init + free (empty)", FIRST, FALSE, FALSE, &op_lifecycle_callbacks<NativeSet>::op_empty_lifecycle, &op_lifecycle_callbacks<CatalystSet>::op_empty_lifecycle, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_init + expand + free", FIRST, FALSE, FALSE, &op_lifecycle_callbacks<NativeSet>::op_lifecycle, &op_lifecycle_callbacks<CatalystSet>::op_lifecycle, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_expand + shrink (preserve contents)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_capacity, &op_lifecycle_callbacks<CatalystSet>::op_capacity, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_expand (no-op)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_expand_noop, &op_lifecycle_callbacks<CatalystSet>::op_expand_noop, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_clear + refill", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_clear, &op_lifecycle_callbacks<CatalystSet>::op_clear, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_contains (first)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_contains_hit, &op_lifecycle_callbacks<CatalystSet>::op_contains_hit, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_contains (last)", LAST, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_contains_hit, &op_lifecycle_callbacks<CatalystSet>::op_contains_hit, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_contains (absent)", ABSENT, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_contains_miss, &op_lifecycle_callbacks<CatalystSet>::op_contains_miss, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_add + remove (new key)", ABSENT, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_add_remove, &op_lifecycle_callbacks<CatalystSet>::op_add_remove, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_remove + add (first)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_remove_front, &op_lifecycle_callbacks<CatalystSet>::op_remove_front, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_add (duplicate)", LAST, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_add_duplicate, &op_lifecycle_callbacks<CatalystSet>::op_add_duplicate, summary);
+    collection_cases<NativeSet, CatalystSet>("catrl_set_remove (absent)", ABSENT, FALSE, TRUE, &op_lifecycle_callbacks<NativeSet>::op_remove_missing, &op_lifecycle_callbacks<CatalystSet>::op_remove_missing, summary);
 }
 
 static void benchmark_map(Summary& summary) {
     std::printf("\nMap (contiguous C reference)\n");
-    collection_cases<NativeMap, CatalystMap>("catrl_map_init + free (empty)", FIRST, TRUE, FALSE, op_empty_lifecycle<NativeMap>, op_empty_lifecycle<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_init + expand + free", FIRST, TRUE, FALSE, op_lifecycle<NativeMap>, op_lifecycle<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_expand + shrink (preserve contents)", FIRST, TRUE, TRUE, op_capacity<NativeMap>, op_capacity<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_expand (no-op)", FIRST, TRUE, TRUE, op_expand_noop<NativeMap>, op_expand_noop<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_clear + refill", FIRST, TRUE, TRUE, op_clear<NativeMap>, op_clear<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_contains (first)", FIRST, TRUE, TRUE, op_contains_hit<NativeMap>, op_contains_hit<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_contains (last)", LAST, TRUE, TRUE, op_contains_hit<NativeMap>, op_contains_hit<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_contains (absent)", ABSENT, TRUE, TRUE, op_contains_miss<NativeMap>, op_contains_miss<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_add + remove (new key)", ABSENT, TRUE, TRUE, op_add_remove<NativeMap>, op_add_remove<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_remove + add (first)", FIRST, TRUE, TRUE, op_remove_front<NativeMap>, op_remove_front<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_add (duplicate)", LAST, TRUE, TRUE, op_add_duplicate<NativeMap>, op_add_duplicate<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_remove (absent)", ABSENT, TRUE, TRUE, op_remove_missing<NativeMap>, op_remove_missing<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_get (first)", FIRST, TRUE, TRUE, op_map_get<NativeMap>, op_map_get<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_get (last)", LAST, TRUE, TRUE, op_map_get<NativeMap>, op_map_get<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_get (absent)", ABSENT, TRUE, TRUE, op_map_get_miss<NativeMap>, op_map_get_miss<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_set + restore (last)", LAST, TRUE, TRUE, op_map_set<NativeMap>, op_map_set<CatalystMap>, summary);
-    collection_cases<NativeMap, CatalystMap>("catrl_map_set (absent)", ABSENT, TRUE, TRUE, op_map_set_miss<NativeMap>, op_map_set_miss<CatalystMap>, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_init + free (empty)", FIRST, TRUE, FALSE, &op_lifecycle_callbacks<NativeMap>::op_empty_lifecycle, &op_lifecycle_callbacks<CatalystMap>::op_empty_lifecycle, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_init + expand + free", FIRST, TRUE, FALSE, &op_lifecycle_callbacks<NativeMap>::op_lifecycle, &op_lifecycle_callbacks<CatalystMap>::op_lifecycle, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_expand + shrink (preserve contents)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_capacity, &op_lifecycle_callbacks<CatalystMap>::op_capacity, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_expand (no-op)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_expand_noop, &op_lifecycle_callbacks<CatalystMap>::op_expand_noop, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_clear + refill", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_clear, &op_lifecycle_callbacks<CatalystMap>::op_clear, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_contains (first)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_contains_hit, &op_lifecycle_callbacks<CatalystMap>::op_contains_hit, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_contains (last)", LAST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_contains_hit, &op_lifecycle_callbacks<CatalystMap>::op_contains_hit, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_contains (absent)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_contains_miss, &op_lifecycle_callbacks<CatalystMap>::op_contains_miss, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_add + remove (new key)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_add_remove, &op_lifecycle_callbacks<CatalystMap>::op_add_remove, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_remove + add (first)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_remove_front, &op_lifecycle_callbacks<CatalystMap>::op_remove_front, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_add (duplicate)", LAST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_add_duplicate, &op_lifecycle_callbacks<CatalystMap>::op_add_duplicate, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_remove (absent)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_remove_missing, &op_lifecycle_callbacks<CatalystMap>::op_remove_missing, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_get (first)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_map_get, &op_lifecycle_callbacks<CatalystMap>::op_map_get, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_get (last)", LAST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_map_get, &op_lifecycle_callbacks<CatalystMap>::op_map_get, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_get (absent)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_map_get_miss, &op_lifecycle_callbacks<CatalystMap>::op_map_get_miss, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_set + restore (last)", LAST, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_map_set, &op_lifecycle_callbacks<CatalystMap>::op_map_set, summary);
+    collection_cases<NativeMap, CatalystMap>("catrl_map_set (absent)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeMap>::op_map_set_miss, &op_lifecycle_callbacks<CatalystMap>::op_map_set_miss, summary);
 }
 
 static void benchmark_hashset(Summary& summary) {
     std::printf("\nHashSet (C hashed reference)\n");
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_init + free (empty)", FIRST, FALSE, FALSE, op_empty_lifecycle<NativeHashAPI<FALSE> >, op_empty_lifecycle<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_init + expand + free", FIRST, FALSE, FALSE, op_lifecycle<NativeHashAPI<FALSE> >, op_lifecycle<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_expand + shrink (preserve contents)", FIRST, FALSE, TRUE, op_capacity<NativeHashAPI<FALSE> >, op_capacity<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_expand (no-op)", FIRST, FALSE, TRUE, op_expand_noop<NativeHashAPI<FALSE> >, op_expand_noop<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_clear + refill", FIRST, FALSE, TRUE, op_clear<NativeHashAPI<FALSE> >, op_clear<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_contains (first)", FIRST, FALSE, TRUE, op_contains_hit<NativeHashAPI<FALSE> >, op_contains_hit<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_contains (last)", LAST, FALSE, TRUE, op_contains_hit<NativeHashAPI<FALSE> >, op_contains_hit<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_contains (absent)", ABSENT, FALSE, TRUE, op_contains_miss<NativeHashAPI<FALSE> >, op_contains_miss<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_add + remove (new key)", ABSENT, FALSE, TRUE, op_add_remove<NativeHashAPI<FALSE> >, op_add_remove<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_remove + add (first)", FIRST, FALSE, TRUE, op_remove_front<NativeHashAPI<FALSE> >, op_remove_front<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_add (duplicate)", LAST, FALSE, TRUE, op_add_duplicate<NativeHashAPI<FALSE> >, op_add_duplicate<CatalystHashSet>, summary);
-    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_remove (absent)", ABSENT, FALSE, TRUE, op_remove_missing<NativeHashAPI<FALSE> >, op_remove_missing<CatalystHashSet>, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_init + free (empty)", FIRST, FALSE, FALSE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_empty_lifecycle, &op_lifecycle_callbacks<CatalystHashSet>::op_empty_lifecycle, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_init + expand + free", FIRST, FALSE, FALSE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_lifecycle, &op_lifecycle_callbacks<CatalystHashSet>::op_lifecycle, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_expand + shrink (preserve contents)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_capacity, &op_lifecycle_callbacks<CatalystHashSet>::op_capacity, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_expand (no-op)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_expand_noop, &op_lifecycle_callbacks<CatalystHashSet>::op_expand_noop, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_clear + refill", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_clear, &op_lifecycle_callbacks<CatalystHashSet>::op_clear, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_contains (first)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_contains_hit, &op_lifecycle_callbacks<CatalystHashSet>::op_contains_hit, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_contains (last)", LAST, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_contains_hit, &op_lifecycle_callbacks<CatalystHashSet>::op_contains_hit, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_contains (absent)", ABSENT, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_contains_miss, &op_lifecycle_callbacks<CatalystHashSet>::op_contains_miss, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_add + remove (new key)", ABSENT, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_add_remove, &op_lifecycle_callbacks<CatalystHashSet>::op_add_remove, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_remove + add (first)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_remove_front, &op_lifecycle_callbacks<CatalystHashSet>::op_remove_front, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_add (duplicate)", LAST, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_add_duplicate, &op_lifecycle_callbacks<CatalystHashSet>::op_add_duplicate, summary);
+    collection_cases<NativeHashAPI<FALSE>, CatalystHashSet>("catrl_hashset_remove (absent)", ABSENT, FALSE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_remove_missing, &op_lifecycle_callbacks<CatalystHashSet>::op_remove_missing, summary);
 }
 
 static void benchmark_hashmap(Summary& summary) {
     std::printf("\nHashMap (C hashed reference)\n");
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_init + free (empty)", FIRST, TRUE, FALSE, op_empty_lifecycle<NativeHashAPI<TRUE> >, op_empty_lifecycle<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_init + expand + free", FIRST, TRUE, FALSE, op_lifecycle<NativeHashAPI<TRUE> >, op_lifecycle<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_expand + shrink (preserve contents)", FIRST, TRUE, TRUE, op_capacity<NativeHashAPI<TRUE> >, op_capacity<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_expand (no-op)", FIRST, TRUE, TRUE, op_expand_noop<NativeHashAPI<TRUE> >, op_expand_noop<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_clear + refill", FIRST, TRUE, TRUE, op_clear<NativeHashAPI<TRUE> >, op_clear<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_contains (first)", FIRST, TRUE, TRUE, op_contains_hit<NativeHashAPI<TRUE> >, op_contains_hit<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_contains (last)", LAST, TRUE, TRUE, op_contains_hit<NativeHashAPI<TRUE> >, op_contains_hit<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_contains (absent)", ABSENT, TRUE, TRUE, op_contains_miss<NativeHashAPI<TRUE> >, op_contains_miss<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_add + remove (new key)", ABSENT, TRUE, TRUE, op_add_remove<NativeHashAPI<TRUE> >, op_add_remove<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_remove + add (first)", FIRST, TRUE, TRUE, op_remove_front<NativeHashAPI<TRUE> >, op_remove_front<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_add (duplicate)", LAST, TRUE, TRUE, op_add_duplicate<NativeHashAPI<TRUE> >, op_add_duplicate<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_remove (absent)", ABSENT, TRUE, TRUE, op_remove_missing<NativeHashAPI<TRUE> >, op_remove_missing<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_get (first)", FIRST, TRUE, TRUE, op_map_get<NativeHashAPI<TRUE> >, op_map_get<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_get (last)", LAST, TRUE, TRUE, op_map_get<NativeHashAPI<TRUE> >, op_map_get<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_get (absent)", ABSENT, TRUE, TRUE, op_map_get_miss<NativeHashAPI<TRUE> >, op_map_get_miss<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_set + restore (last)", LAST, TRUE, TRUE, op_map_set<NativeHashAPI<TRUE> >, op_map_set<CatalystHashMap>, summary);
-    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_set (absent)", ABSENT, TRUE, TRUE, op_map_set_miss<NativeHashAPI<TRUE> >, op_map_set_miss<CatalystHashMap>, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_init + free (empty)", FIRST, TRUE, FALSE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_empty_lifecycle, &op_lifecycle_callbacks<CatalystHashMap>::op_empty_lifecycle, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_init + expand + free", FIRST, TRUE, FALSE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_lifecycle, &op_lifecycle_callbacks<CatalystHashMap>::op_lifecycle, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_expand + shrink (preserve contents)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_capacity, &op_lifecycle_callbacks<CatalystHashMap>::op_capacity, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_expand (no-op)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_expand_noop, &op_lifecycle_callbacks<CatalystHashMap>::op_expand_noop, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_clear + refill", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_clear, &op_lifecycle_callbacks<CatalystHashMap>::op_clear, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_contains (first)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_contains_hit, &op_lifecycle_callbacks<CatalystHashMap>::op_contains_hit, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_contains (last)", LAST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_contains_hit, &op_lifecycle_callbacks<CatalystHashMap>::op_contains_hit, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_contains (absent)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_contains_miss, &op_lifecycle_callbacks<CatalystHashMap>::op_contains_miss, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_add + remove (new key)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_add_remove, &op_lifecycle_callbacks<CatalystHashMap>::op_add_remove, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_remove + add (first)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_remove_front, &op_lifecycle_callbacks<CatalystHashMap>::op_remove_front, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_add (duplicate)", LAST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_add_duplicate, &op_lifecycle_callbacks<CatalystHashMap>::op_add_duplicate, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_remove (absent)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_remove_missing, &op_lifecycle_callbacks<CatalystHashMap>::op_remove_missing, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_get (first)", FIRST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_map_get, &op_lifecycle_callbacks<CatalystHashMap>::op_map_get, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_get (last)", LAST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_map_get, &op_lifecycle_callbacks<CatalystHashMap>::op_map_get, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_get (absent)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_map_get_miss, &op_lifecycle_callbacks<CatalystHashMap>::op_map_get_miss, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_set + restore (last)", LAST, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_map_set, &op_lifecycle_callbacks<CatalystHashMap>::op_map_set, summary);
+    collection_cases<NativeHashAPI<TRUE>, CatalystHashMap>("catrl_hashmap_set (absent)", ABSENT, TRUE, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_map_set_miss, &op_lifecycle_callbacks<CatalystHashMap>::op_map_set_miss, summary);
 }
 
 template<typename Native, typename Catalyst>
@@ -1325,7 +1328,7 @@ static void hash_scaling_cases(const char* heading, Position position, BOOL mapp
             collection_fixture(comparison, n, width, position, mapped, TRUE, cOp);
             char label[48];
             std::sprintf(label, "%lu elements x %lu B", (unsigned long) n, (unsigned long) width);
-            benchmark_case(label, native, comparison, measure_collection<Native>, measure_collection<Catalyst>, 67108864UL, summary);
+            benchmark_case(label, native, comparison, &measure_collection_callbacks<Native>::measure_collection, &measure_collection_callbacks<Catalyst>::measure_collection, 67108864UL, summary);
         }
     }
     #else
@@ -1336,39 +1339,39 @@ static void hash_scaling_cases(const char* heading, Position position, BOOL mapp
 static void benchmark_hash_scaling(Summary& native, Summary& linear, BOOL sets, BOOL maps) {
     std::printf("\nHash scaling (native hashed reference)\n");
     if (sets) {
-        hash_scaling_cases<NativeHashAPI<FALSE>, CatalystHashSet>("hashset contains (last)", LAST, FALSE, op_contains_hit<NativeHashAPI<FALSE> >, op_contains_hit<CatalystHashSet>, native);
-        hash_scaling_cases<NativeHashAPI<FALSE>, CatalystHashSet>("hashset contains (absent)", ABSENT, FALSE, op_contains_miss<NativeHashAPI<FALSE> >, op_contains_miss<CatalystHashSet>, native);
+        hash_scaling_cases<NativeHashAPI<FALSE>, CatalystHashSet>("hashset contains (last)", LAST, FALSE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_contains_hit, &op_lifecycle_callbacks<CatalystHashSet>::op_contains_hit, native);
+        hash_scaling_cases<NativeHashAPI<FALSE>, CatalystHashSet>("hashset contains (absent)", ABSENT, FALSE, &op_lifecycle_callbacks<NativeHashAPI<FALSE> >::op_contains_miss, &op_lifecycle_callbacks<CatalystHashSet>::op_contains_miss, native);
     }
     if (maps) {
-        hash_scaling_cases<NativeHashAPI<TRUE>, CatalystHashMap>("hashmap get (last)", LAST, TRUE, op_map_get<NativeHashAPI<TRUE> >, op_map_get<CatalystHashMap>, native);
-        hash_scaling_cases<NativeHashAPI<TRUE>, CatalystHashMap>("hashmap add + remove", ABSENT, TRUE, op_add_remove<NativeHashAPI<TRUE> >, op_add_remove<CatalystHashMap>, native);
+        hash_scaling_cases<NativeHashAPI<TRUE>, CatalystHashMap>("hashmap get (last)", LAST, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_map_get, &op_lifecycle_callbacks<CatalystHashMap>::op_map_get, native);
+        hash_scaling_cases<NativeHashAPI<TRUE>, CatalystHashMap>("hashmap add + remove", ABSENT, TRUE, &op_lifecycle_callbacks<NativeHashAPI<TRUE> >::op_add_remove, &op_lifecycle_callbacks<CatalystHashMap>::op_add_remove, native);
     }
     std::printf("\nHash scaling (Catalyst linear baseline, hashed comparison)\n");
     if (sets) {
-        hash_scaling_cases<CatalystSet, CatalystHashSet>("set vs hashset contains (last)", LAST, FALSE, op_contains_hit<CatalystSet>, op_contains_hit<CatalystHashSet>, linear);
-        hash_scaling_cases<CatalystSet, CatalystHashSet>("set vs hashset contains (absent)", ABSENT, FALSE, op_contains_miss<CatalystSet>, op_contains_miss<CatalystHashSet>, linear);
+        hash_scaling_cases<CatalystSet, CatalystHashSet>("set vs hashset contains (last)", LAST, FALSE, &op_lifecycle_callbacks<CatalystSet>::op_contains_hit, &op_lifecycle_callbacks<CatalystHashSet>::op_contains_hit, linear);
+        hash_scaling_cases<CatalystSet, CatalystHashSet>("set vs hashset contains (absent)", ABSENT, FALSE, &op_lifecycle_callbacks<CatalystSet>::op_contains_miss, &op_lifecycle_callbacks<CatalystHashSet>::op_contains_miss, linear);
     }
     if (maps) {
-        hash_scaling_cases<CatalystMap, CatalystHashMap>("map vs hashmap get (last)", LAST, TRUE, op_map_get<CatalystMap>, op_map_get<CatalystHashMap>, linear);
-        hash_scaling_cases<CatalystMap, CatalystHashMap>("map vs hashmap add + remove", ABSENT, TRUE, op_add_remove<CatalystMap>, op_add_remove<CatalystHashMap>, linear);
+        hash_scaling_cases<CatalystMap, CatalystHashMap>("map vs hashmap get (last)", LAST, TRUE, &op_lifecycle_callbacks<CatalystMap>::op_map_get, &op_lifecycle_callbacks<CatalystHashMap>::op_map_get, linear);
+        hash_scaling_cases<CatalystMap, CatalystHashMap>("map vs hashmap add + remove", ABSENT, TRUE, &op_lifecycle_callbacks<CatalystMap>::op_add_remove, &op_lifecycle_callbacks<CatalystHashMap>::op_add_remove, linear);
     }
 }
 
 static void benchmark_array(Summary& summary) {
     std::printf("\nArray (contiguous C reference)\n");
-    collection_cases<NativeArray, CatalystArray>("catrl_array_init + free (empty)", FIRST, FALSE, FALSE, op_empty_lifecycle<NativeArray>, op_empty_lifecycle<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_init + expand + free", FIRST, FALSE, FALSE, op_lifecycle<NativeArray>, op_lifecycle<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_expand + shrink (preserve contents)", FIRST, FALSE, TRUE, op_capacity<NativeArray>, op_capacity<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_expand (no-op)", FIRST, FALSE, TRUE, op_expand_noop<NativeArray>, op_expand_noop<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_clear + refill", FIRST, FALSE, TRUE, op_clear<NativeArray>, op_clear<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_contains (first)", FIRST, FALSE, TRUE, op_contains_hit<NativeArray>, op_contains_hit<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_contains (last)", LAST, FALSE, TRUE, op_contains_hit<NativeArray>, op_contains_hit<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_contains (absent)", ABSENT, FALSE, TRUE, op_contains_miss<NativeArray>, op_contains_miss<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_add + remove (append)", ABSENT, FALSE, TRUE, op_array_add<NativeArray>, op_array_add<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_insert + remove (front)", FIRST, FALSE, TRUE, op_array_insert<NativeArray>, op_array_insert<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_insert + remove (middle)", MIDDLE, FALSE, TRUE, op_array_insert<NativeArray>, op_array_insert<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_get (middle)", MIDDLE, FALSE, TRUE, op_array_get<NativeArray>, op_array_get<CatalystArray>, summary);
-    collection_cases<NativeArray, CatalystArray>("catrl_array_set + restore (middle)", MIDDLE, FALSE, TRUE, op_array_set<NativeArray>, op_array_set<CatalystArray>, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_init + free (empty)", FIRST, FALSE, FALSE, &op_lifecycle_callbacks<NativeArray>::op_empty_lifecycle, &op_lifecycle_callbacks<CatalystArray>::op_empty_lifecycle, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_init + expand + free", FIRST, FALSE, FALSE, &op_lifecycle_callbacks<NativeArray>::op_lifecycle, &op_lifecycle_callbacks<CatalystArray>::op_lifecycle, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_expand + shrink (preserve contents)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_capacity, &op_lifecycle_callbacks<CatalystArray>::op_capacity, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_expand (no-op)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_expand_noop, &op_lifecycle_callbacks<CatalystArray>::op_expand_noop, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_clear + refill", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_clear, &op_lifecycle_callbacks<CatalystArray>::op_clear, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_contains (first)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_contains_hit, &op_lifecycle_callbacks<CatalystArray>::op_contains_hit, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_contains (last)", LAST, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_contains_hit, &op_lifecycle_callbacks<CatalystArray>::op_contains_hit, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_contains (absent)", ABSENT, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_contains_miss, &op_lifecycle_callbacks<CatalystArray>::op_contains_miss, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_add + remove (append)", ABSENT, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_array_add, &op_lifecycle_callbacks<CatalystArray>::op_array_add, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_insert + remove (front)", FIRST, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_array_insert, &op_lifecycle_callbacks<CatalystArray>::op_array_insert, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_insert + remove (middle)", MIDDLE, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_array_insert, &op_lifecycle_callbacks<CatalystArray>::op_array_insert, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_get (middle)", MIDDLE, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_array_get, &op_lifecycle_callbacks<CatalystArray>::op_array_get, summary);
+    collection_cases<NativeArray, CatalystArray>("catrl_array_set + restore (middle)", MIDDLE, FALSE, TRUE, &op_lifecycle_callbacks<NativeArray>::op_array_set, &op_lifecycle_callbacks<CatalystArray>::op_array_set, summary);
 }
 
 static void benchmark_files(Summary& summary) {
@@ -1386,7 +1389,7 @@ static void benchmark_files(Summary& summary) {
             std::sprintf(label, "%lu metadata entries", (unsigned long) n);
             FileTrial<NativeFileAPI> native = { (FileKind) kind, n };
             FileTrial<CatalystFileAPI> comparison = { (FileKind) kind, n };
-            benchmark_case(label, native, comparison, measure_file<NativeFileAPI>, measure_file<CatalystFileAPI>, 1048576UL, summary);
+            benchmark_case(label, native, comparison, &file_cycle_callbacks<NativeFileAPI>::measure_file, &file_cycle_callbacks<CatalystFileAPI>::measure_file, 1048576UL, summary);
         }
     }
 }
@@ -1419,7 +1422,7 @@ static void benchmark_streams(Summary& summary) {
                     std::sprintf(label, "%lu B; retain %lu", (unsigned long) size, (unsigned long) lifetime);
                 StreamTrial<NativeStreamAPI> native = { (StreamKind) kind, size, lifetime };
                 StreamTrial<CatalystStreamAPI> comparison = { (StreamKind) kind, size, lifetime };
-                benchmark_case(label, native, comparison, measure_stream<NativeStreamAPI>, measure_stream<CatalystStreamAPI>, 1048576UL, summary);
+                benchmark_case(label, native, comparison, &stream_cycle_callbacks<NativeStreamAPI>::measure_stream, &stream_cycle_callbacks<CatalystStreamAPI>::measure_stream, 1048576UL, summary);
             }
         }
     }
@@ -1603,85 +1606,86 @@ static BOOL sequence_lifecycle(SequenceTrial<API>* t) {
 }
 
 template<typename API>
-static BOOL sequence_step(SequenceTrial<API>& t, typename API::Data& c, NUINT* head, BYTE* output) {
-    BOOL ok = TRUE;
-    switch (t.kind) {
-    case SEQ_LIFECYCLE:
-        ok = sequence_lifecycle<API>(&t);
-        break;
-    case SEQ_PEEK: {
-        const BYTE* p = API::peek(c);
-        ok = p != 0 ? TRUE : FALSE;
-        if (ok) observed = p[t.width - 1];
-        break;
-    }
-    case SEQ_EMPTY:
-        output[0] = 0xA5;
-        ok = !API::take(c, output) && output[0] == 0xA5 && API::peek(c) == 0 ? TRUE : FALSE;
-        break;
-    case SEQ_CYCLE:
-    case SEQ_RESIZE:
-        ok = API::take(c, output);
-        if (ok) {
-            observed = output[t.width - 1];
-            API::put(c, output);
-            if (t.fifo && ++*head == t.n) *head = 0;
-            if (t.kind == SEQ_RESIZE)
-                ok = API::expand(c, (NUINT) (t.n * (NUINT) 2)) && API::shrink(c) ? TRUE : FALSE;
+struct sequence_step_callbacks {
+    static BOOL sequence_step(SequenceTrial<API>& t, typename API::Data& c, NUINT* head, BYTE* output) {
+        BOOL ok = TRUE;
+        switch (t.kind) {
+        case SEQ_LIFECYCLE:
+            ok = sequence_lifecycle<API>(&t);
+            break;
+        case SEQ_PEEK: {
+            const BYTE* p = API::peek(c);
+            ok = p != 0 ? TRUE : FALSE;
+            if (ok) observed = p[t.width - 1];
+            break;
         }
-        break;
-    case SEQ_RESIZE_STRAIGHT:
-        ok = API::expand(c, (NUINT) (t.n * (NUINT) 2)) && API::shrink(c) ? TRUE : FALSE;
-        break;
-    case SEQ_NOOP:
-        ok = API::expand(c, t.n) && API::shrink(c) ? TRUE : FALSE;
-        break;
-    case SEQ_CLEAR:
-        API::clear(c);
-        sequence_fill<API>(c, t.n, t.width);
-        *head = 0;
-        break;
-    }
-    return ok;
-}
-
-template<typename API>
-static Measurement measure_sequence(SequenceTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    typename API::Data c;
-    API::init(c, t.width);
-    BOOL populated = t.kind != SEQ_EMPTY && t.kind != SEQ_LIFECYCLE ? TRUE : FALSE;
-    BOOL ok = TRUE;
-    if (populated) {
-        ok = API::expand(c, t.n);
-        if (ok) sequence_fill<API>(c, t.n, t.width);
-    }
-    NUINT head = 0;
-    BYTE output[16] = {0};
-    BYTE expected[16];
-    BOOL (*volatile operation)(SequenceTrial<API>&, typename API::Data&, NUINT*, BYTE*) = sequence_step<API>;
-    const std::clock_t start = std::clock();
-    for (unsigned long i = 0; ok && i < calls; ++i) {
-        ok = operation(t, c, &head, output);
-        observed = (BYTE) ok;
-    }
-    BOOL clockOk = elapsed(start, ticks);
-    if (ok && verify) {
-        ok = API::count(c) == (populated ? t.n : 0) &&
-            API::capacity(c) == (populated ? t.n : 0) ? TRUE : FALSE;
-        if (populated) {
-            for (NUINT i = 0; ok && i < t.n; ++i) {
-                NUINT key = t.fifo ? head : (NUINT) (t.n - 1 - i);
-                element(expected, t.width, (BYTE) key);
-                ok = API::take(c, output) && ::memcmp(output, expected, t.width) == 0 ? TRUE : FALSE;
-                if (t.fifo && ++head == t.n) head = 0;
+        case SEQ_EMPTY:
+            output[0] = 0xA5;
+            ok = !API::take(c, output) && output[0] == 0xA5 && API::peek(c) == 0 ? TRUE : FALSE;
+            break;
+        case SEQ_CYCLE:
+        case SEQ_RESIZE:
+            ok = API::take(c, output);
+            if (ok) {
+                observed = output[t.width - 1];
+                API::put(c, output);
+                if (t.fifo && ++*head == t.n) *head = 0;
+                if (t.kind == SEQ_RESIZE)
+                    ok = API::expand(c, (NUINT) (t.n * (NUINT) 2)) && API::shrink(c) ? TRUE : FALSE;
             }
-            if (ok) ok = API::peek(c) == 0 ? TRUE : FALSE;
+            break;
+        case SEQ_RESIZE_STRAIGHT:
+            ok = API::expand(c, (NUINT) (t.n * (NUINT) 2)) && API::shrink(c) ? TRUE : FALSE;
+            break;
+        case SEQ_NOOP:
+            ok = API::expand(c, t.n) && API::shrink(c) ? TRUE : FALSE;
+            break;
+        case SEQ_CLEAR:
+            API::clear(c);
+            sequence_fill<API>(c, t.n, t.width);
+            *head = 0;
+            break;
         }
+        return ok;
     }
-    if (!API::release(c)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+
+    static Measurement measure_sequence(SequenceTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        typename API::Data c;
+        API::init(c, t.width);
+        BOOL populated = t.kind != SEQ_EMPTY && t.kind != SEQ_LIFECYCLE ? TRUE : FALSE;
+        BOOL ok = TRUE;
+        if (populated) {
+            ok = API::expand(c, t.n);
+            if (ok) sequence_fill<API>(c, t.n, t.width);
+        }
+        NUINT head = 0;
+        BYTE output[16] = {0};
+        BYTE expected[16];
+        BOOL (*volatile operation)(SequenceTrial<API>&, typename API::Data&, NUINT*, BYTE*) = &sequence_step_callbacks<API>::sequence_step;
+        const std::clock_t start = std::clock();
+        for (unsigned long i = 0; ok && i < calls; ++i) {
+            ok = operation(t, c, &head, output);
+            observed = (BYTE) ok;
+        }
+        BOOL clockOk = elapsed(start, ticks);
+        if (ok && verify) {
+            ok = API::count(c) == (populated ? t.n : 0) &&
+                API::capacity(c) == (populated ? t.n : 0) ? TRUE : FALSE;
+            if (populated) {
+                for (NUINT i = 0; ok && i < t.n; ++i) {
+                    NUINT key = t.fifo ? head : (NUINT) (t.n - 1 - i);
+                    element(expected, t.width, (BYTE) key);
+                    ok = API::take(c, output) && ::memcmp(output, expected, t.width) == 0 ? TRUE : FALSE;
+                    if (t.fifo && ++head == t.n) head = 0;
+                }
+                if (ok) ok = API::peek(c) == 0 ? TRUE : FALSE;
+            }
+        }
+        if (!API::release(c)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
+    }
+};
 
 /* Independent C pool with the same bit order, slot reuse and capacity policy. */
 struct NativePool {
@@ -1810,89 +1814,90 @@ static BOOL pool_lifecycle(PoolTrial<API>* t) {
 }
 
 template<typename API>
-static BOOL pool_step(PoolTrial<API>& t, typename API::Data& p, NUINT last, NUINT freeIndex) {
-    BOOL ok = TRUE;
-    NUINT index = CATALYST_NUINT_MAX;
-    switch (t.kind) {
-    case POOL_LIFECYCLE:
-        ok = pool_lifecycle<API>(&t);
-        break;
-    case POOL_CYCLE:
-    case POOL_CYCLE_FIRST:
-    case POOL_CYCLE_MIDDLE:
-        ok = API::acquire(p, &index) && index == freeIndex;
-        if (ok) {
-            observed = (BYTE) index;
-            ok = API::relinquish(p, index);
+struct pool_step_callbacks {
+    static BOOL pool_step(PoolTrial<API>& t, typename API::Data& p, NUINT last, NUINT freeIndex) {
+        BOOL ok = TRUE;
+        NUINT index = CATALYST_NUINT_MAX;
+        switch (t.kind) {
+        case POOL_LIFECYCLE:
+            ok = pool_lifecycle<API>(&t);
+            break;
+        case POOL_CYCLE:
+        case POOL_CYCLE_FIRST:
+        case POOL_CYCLE_MIDDLE:
+            ok = API::acquire(p, &index) && index == freeIndex;
+            if (ok) {
+                observed = (BYTE) index;
+                ok = API::relinquish(p, index);
+            }
+            break;
+        case POOL_HIT: {
+            const BYTE* slot = API::get(p, last);
+            ok = API::contains(p, last) && slot != 0 ? TRUE : FALSE;
+            if (ok) observed = slot[t.width - 1];
+            break;
         }
-        break;
-    case POOL_HIT: {
-        const BYTE* slot = API::get(p, last);
-        ok = API::contains(p, last) && slot != 0 ? TRUE : FALSE;
-        if (ok) observed = slot[t.width - 1];
-        break;
+        case POOL_MISS:
+            ok = !API::contains(p, last) && API::get(p, last) == 0 && !API::relinquish(p, last) ? TRUE : FALSE;
+            break;
+        case POOL_FULL:
+            ok = !API::acquire(p, &index) && index == CATALYST_NUINT_MAX ? TRUE : FALSE;
+            break;
+        case POOL_RESIZE:
+            ok = API::expand(p, (NUINT) (t.n * (NUINT) 2)) && API::shrink(p) ? TRUE : FALSE;
+            break;
+        case POOL_NOOP:
+            ok = API::expand(p, t.n) && API::shrink(p) ? TRUE : FALSE;
+            break;
+        case POOL_CLEAR:
+            API::clear(p);
+            ok = pool_fill<API>(p, t.n, t.width);
+            break;
+        }
+        return ok;
     }
-    case POOL_MISS:
-        ok = !API::contains(p, last) && API::get(p, last) == 0 && !API::relinquish(p, last) ? TRUE : FALSE;
-        break;
-    case POOL_FULL:
-        ok = !API::acquire(p, &index) && index == CATALYST_NUINT_MAX ? TRUE : FALSE;
-        break;
-    case POOL_RESIZE:
-        ok = API::expand(p, (NUINT) (t.n * (NUINT) 2)) && API::shrink(p) ? TRUE : FALSE;
-        break;
-    case POOL_NOOP:
-        ok = API::expand(p, t.n) && API::shrink(p) ? TRUE : FALSE;
-        break;
-    case POOL_CLEAR:
-        API::clear(p);
-        ok = pool_fill<API>(p, t.n, t.width);
-        break;
-    }
-    return ok;
-}
 
-template<typename API>
-static Measurement measure_pool(PoolTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    typename API::Data p;
-    API::init(p, t.width);
-    BOOL active = t.kind != POOL_LIFECYCLE ? TRUE : FALSE;
-    NUINT last = (NUINT) (t.n - 1);
-    BOOL sparse = t.kind == POOL_RESIZE ? TRUE : FALSE;
-    BOOL missing = t.kind == POOL_CYCLE || t.kind == POOL_CYCLE_FIRST || t.kind == POOL_CYCLE_MIDDLE || t.kind == POOL_MISS ? TRUE : FALSE;
-    NUINT freeIndex = t.kind == POOL_CYCLE_FIRST ? (NUINT) 0 : t.kind == POOL_CYCLE_MIDDLE ? (NUINT) (t.n / (NUINT) 2) : last;
-    BOOL ok = TRUE;
-    if (active) {
-        ok = API::expand(p, t.n) && pool_fill<API>(p, t.n, t.width) ? TRUE : FALSE;
-        if (ok && sparse) {
-            for (NUINT i = 0; ok && i < last; ++i) ok = API::relinquish(p, i);
-        } else if (ok && missing) ok = API::relinquish(p, freeIndex);
-    }
-    BOOL (*volatile operation)(PoolTrial<API>&, typename API::Data&, NUINT, NUINT) = pool_step<API>;
-    const std::clock_t start = std::clock();
-    for (unsigned long i = 0; ok && i < calls; ++i) {
-        ok = operation(t, p, last, freeIndex);
-        observed = (BYTE) ok;
-    }
-    BOOL clockOk = elapsed(start, ticks);
-    if (ok && verify) {
-        NUINT count = !active ? 0 : sparse ? 1 : missing ? last : t.n;
-        ok = API::count(p) == count && API::capacity(p) == (active ? t.n : 0) ? TRUE : FALSE;
-        BYTE expected[16];
-        for (NUINT i = 0; ok && active && i < t.n; ++i) {
-            BOOL live = sparse ? (i == last ? TRUE : FALSE) : (missing && i == freeIndex ? FALSE : TRUE);
-            const BYTE* slot = API::get(p, i);
-            ok = API::contains(p, i) == live && (slot != 0) == (live != FALSE) ? TRUE : FALSE;
-            if (ok && live) {
-                element(expected, t.width, (BYTE) i);
-                ok = ::memcmp(slot, expected, t.width) == 0 ? TRUE : FALSE;
+    static Measurement measure_pool(PoolTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        typename API::Data p;
+        API::init(p, t.width);
+        BOOL active = t.kind != POOL_LIFECYCLE ? TRUE : FALSE;
+        NUINT last = (NUINT) (t.n - 1);
+        BOOL sparse = t.kind == POOL_RESIZE ? TRUE : FALSE;
+        BOOL missing = t.kind == POOL_CYCLE || t.kind == POOL_CYCLE_FIRST || t.kind == POOL_CYCLE_MIDDLE || t.kind == POOL_MISS ? TRUE : FALSE;
+        NUINT freeIndex = t.kind == POOL_CYCLE_FIRST ? (NUINT) 0 : t.kind == POOL_CYCLE_MIDDLE ? (NUINT) (t.n / (NUINT) 2) : last;
+        BOOL ok = TRUE;
+        if (active) {
+            ok = API::expand(p, t.n) && pool_fill<API>(p, t.n, t.width) ? TRUE : FALSE;
+            if (ok && sparse) {
+                for (NUINT i = 0; ok && i < last; ++i) ok = API::relinquish(p, i);
+            } else if (ok && missing) ok = API::relinquish(p, freeIndex);
+        }
+        BOOL (*volatile operation)(PoolTrial<API>&, typename API::Data&, NUINT, NUINT) = &pool_step_callbacks<API>::pool_step;
+        const std::clock_t start = std::clock();
+        for (unsigned long i = 0; ok && i < calls; ++i) {
+            ok = operation(t, p, last, freeIndex);
+            observed = (BYTE) ok;
+        }
+        BOOL clockOk = elapsed(start, ticks);
+        if (ok && verify) {
+            NUINT count = !active ? 0 : sparse ? 1 : missing ? last : t.n;
+            ok = API::count(p) == count && API::capacity(p) == (active ? t.n : 0) ? TRUE : FALSE;
+            BYTE expected[16];
+            for (NUINT i = 0; ok && active && i < t.n; ++i) {
+                BOOL live = sparse ? (i == last ? TRUE : FALSE) : (missing && i == freeIndex ? FALSE : TRUE);
+                const BYTE* slot = API::get(p, i);
+                ok = API::contains(p, i) == live && (slot != 0) == (live != FALSE) ? TRUE : FALSE;
+                if (ok && live) {
+                    element(expected, t.width, (BYTE) i);
+                    ok = ::memcmp(slot, expected, t.width) == 0 ? TRUE : FALSE;
+                }
             }
         }
+        if (!API::release(p)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
-    if (!API::release(p)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+};
 
 template<typename Native, typename Catalyst>
 static void benchmark_sequence(const char* heading, BOOL fifo, Summary& summary) {
@@ -1920,7 +1925,7 @@ static void benchmark_sequence(const char* heading, BOOL fifo, Summary& summary)
                 std::sprintf(label, "%lu slots; %lu B", (unsigned long) n, (unsigned long) width);
                 SequenceTrial<Native> native = { (SequenceKind) k, n, width, fifo };
                 SequenceTrial<Catalyst> comparison = { (SequenceKind) k, n, width, fifo };
-                benchmark_case(label, native, comparison, measure_sequence<Native>, measure_sequence<Catalyst>, 67108864UL, summary);
+                benchmark_case(label, native, comparison, &sequence_step_callbacks<Native>::measure_sequence, &sequence_step_callbacks<Catalyst>::measure_sequence, 67108864UL, summary);
             }
         }
     }
@@ -1951,7 +1956,7 @@ static void benchmark_pools(Summary& summary) {
                 std::sprintf(label, "%lu slots; %lu B", (unsigned long) n, (unsigned long) width);
                 PoolTrial<NativePoolAPI> native = { (PoolKind) k, n, width };
                 PoolTrial<CatalystPoolAPI> comparison = { (PoolKind) k, n, width };
-                benchmark_case(label, native, comparison, measure_pool<NativePoolAPI>, measure_pool<CatalystPoolAPI>, 67108864UL, summary);
+                benchmark_case(label, native, comparison, &pool_step_callbacks<NativePoolAPI>::measure_pool, &pool_step_callbacks<CatalystPoolAPI>::measure_pool, 67108864UL, summary);
             }
         }
     }
@@ -2155,78 +2160,79 @@ static BOOL registry_fill(typename API::Data& r, NUINT n, NUINT width) {
 }
 
 template<typename API>
-static BOOL registry_step(RegistryTrial<API>& t, typename API::Data& r, const BYTE* value) {
-    NUINT last = (NUINT) (t.n - (NUINT) 1);
-    switch (t.kind) {
-    case REGISTRY_HIT: {
-        const BYTE* slot = API::get(r, last);
-        if (slot == 0 || !API::contains(r, last)) return FALSE;
-        observed = slot[t.width - 1];
-        return TRUE;
-    }
-    case REGISTRY_MISS:
-        return !API::contains(r, t.n) && API::get(r, t.n) == 0 && API::remove(r, t.n) ? TRUE : FALSE;
-    case REGISTRY_SET: {
-        if (!API::set(r, last, value)) return FALSE;
-        const BYTE* slot = API::get(r, last);
-        if (slot == 0) return FALSE;
-        observed = slot[t.width - 1];
-        return TRUE;
-    }
-    case REGISTRY_RESIZE:
-        return API::expand(r, (NUINT) (t.n * (NUINT) 2)) && API::shrink(r) ? TRUE : FALSE;
-    case REGISTRY_BATCH:
-    case REGISTRY_CLEAR: {
-        // Fresh initialized domain per cycle prevents artificial identity reuse or exhaustion.
-        typename API::Data batch;
-        API::init(batch, t.width);
-        BOOL ok = API::expand(batch, t.n) && registry_fill<API>(batch, t.n, t.width) ? TRUE : FALSE;
-        if (ok && t.kind == REGISTRY_BATCH) {
-            for (NUINT i = 0; ok && i < t.n; ++i) {
-                const BYTE* slot = API::get(batch, i);
-                if (slot == 0) ok = FALSE;
-                else {
-                    observed = slot[t.width - 1];
-                    ok = API::remove(batch, i);
-                }
-            }
-        } else if (ok) ok = API::clear(batch);
-        if (ok && API::count(batch) != 0) ok = FALSE;
-        BOOL released = API::release(batch);
-        return ok && released ? TRUE : FALSE;
-    }
-    }
-    return FALSE;
-}
-
-template<typename API>
-static Measurement measure_registry(RegistryTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    typename API::Data r;
-    API::init(r, t.width);
-    BOOL active = t.kind != REGISTRY_BATCH && t.kind != REGISTRY_CLEAR ? TRUE : FALSE;
-    BOOL ok = !active || (API::expand(r, t.n) && registry_fill<API>(r, t.n, t.width)) ? TRUE : FALSE;
-    BYTE value[16];
-    element(value, t.width, (BYTE) 0xA5);
-    BOOL (*volatile operation)(RegistryTrial<API>&, typename API::Data&, const BYTE*) = registry_step<API>;
-    const std::clock_t start = std::clock();
-    for (unsigned long i = 0; ok && i < calls; ++i) {
-        ok = operation(t, r, value);
-        observed = (BYTE) ok;
-    }
-    BOOL clockOk = elapsed(start, ticks);
-    if (ok && verify && active) {
-        ok = API::count(r) == t.n && API::slots(r) == t.n ? TRUE : FALSE;
-        BYTE expected[16];
-        for (NUINT i = 0; ok && i < t.n; ++i) {
-            element(expected, t.width, t.kind == REGISTRY_SET && i == (NUINT) (t.n - (NUINT) 1) ? (BYTE) 0xA5 : (BYTE) i);
-            const BYTE* slot = API::get(r, i);
-            ok = slot != 0 && API::contains(r, i) && ::memcmp(slot, expected, t.width) == 0 ? TRUE : FALSE;
+struct registry_step_callbacks {
+    static BOOL registry_step(RegistryTrial<API>& t, typename API::Data& r, const BYTE* value) {
+        NUINT last = (NUINT) (t.n - (NUINT) 1);
+        switch (t.kind) {
+        case REGISTRY_HIT: {
+            const BYTE* slot = API::get(r, last);
+            if (slot == 0 || !API::contains(r, last)) return FALSE;
+            observed = slot[t.width - 1];
+            return TRUE;
         }
+        case REGISTRY_MISS:
+            return !API::contains(r, t.n) && API::get(r, t.n) == 0 && API::remove(r, t.n) ? TRUE : FALSE;
+        case REGISTRY_SET: {
+            if (!API::set(r, last, value)) return FALSE;
+            const BYTE* slot = API::get(r, last);
+            if (slot == 0) return FALSE;
+            observed = slot[t.width - 1];
+            return TRUE;
+        }
+        case REGISTRY_RESIZE:
+            return API::expand(r, (NUINT) (t.n * (NUINT) 2)) && API::shrink(r) ? TRUE : FALSE;
+        case REGISTRY_BATCH:
+        case REGISTRY_CLEAR: {
+            // Fresh initialized domain per cycle prevents artificial identity reuse or exhaustion.
+            typename API::Data batch;
+            API::init(batch, t.width);
+            BOOL ok = API::expand(batch, t.n) && registry_fill<API>(batch, t.n, t.width) ? TRUE : FALSE;
+            if (ok && t.kind == REGISTRY_BATCH) {
+                for (NUINT i = 0; ok && i < t.n; ++i) {
+                    const BYTE* slot = API::get(batch, i);
+                    if (slot == 0) ok = FALSE;
+                    else {
+                        observed = slot[t.width - 1];
+                        ok = API::remove(batch, i);
+                    }
+                }
+            } else if (ok) ok = API::clear(batch);
+            if (ok && API::count(batch) != 0) ok = FALSE;
+            BOOL released = API::release(batch);
+            return ok && released ? TRUE : FALSE;
+        }
+        }
+        return FALSE;
     }
-    if (!API::release(r)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+
+    static Measurement measure_registry(RegistryTrial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        typename API::Data r;
+        API::init(r, t.width);
+        BOOL active = t.kind != REGISTRY_BATCH && t.kind != REGISTRY_CLEAR ? TRUE : FALSE;
+        BOOL ok = !active || (API::expand(r, t.n) && registry_fill<API>(r, t.n, t.width)) ? TRUE : FALSE;
+        BYTE value[16];
+        element(value, t.width, (BYTE) 0xA5);
+        BOOL (*volatile operation)(RegistryTrial<API>&, typename API::Data&, const BYTE*) = &registry_step_callbacks<API>::registry_step;
+        const std::clock_t start = std::clock();
+        for (unsigned long i = 0; ok && i < calls; ++i) {
+            ok = operation(t, r, value);
+            observed = (BYTE) ok;
+        }
+        BOOL clockOk = elapsed(start, ticks);
+        if (ok && verify && active) {
+            ok = API::count(r) == t.n && API::slots(r) == t.n ? TRUE : FALSE;
+            BYTE expected[16];
+            for (NUINT i = 0; ok && i < t.n; ++i) {
+                element(expected, t.width, t.kind == REGISTRY_SET && i == (NUINT) (t.n - (NUINT) 1) ? (BYTE) 0xA5 : (BYTE) i);
+                const BYTE* slot = API::get(r, i);
+                ok = slot != 0 && API::contains(r, i) && ::memcmp(slot, expected, t.width) == 0 ? TRUE : FALSE;
+            }
+        }
+        if (!API::release(r)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
+    }
+};
 
 static void benchmark_registries(Summary& summary) {
     const char* labels[] = {"contains + get (hit)", "contains + get + deregister (miss)", "set + get", "expand + shrink", "init + expand + register/get/deregister batch + free", "init + expand + register batch + clear + free"};
@@ -2246,7 +2252,7 @@ static void benchmark_registries(Summary& summary) {
                 std::sprintf(label, "%lu slots; %lu B", (unsigned long) n, (unsigned long) width);
                 RegistryTrial<NativeRegistryAPI> native = { (RegistryKind) k, n, width };
                 RegistryTrial<CatalystRegistryAPI> comparison = { (RegistryKind) k, n, width };
-                benchmark_case(label, native, comparison, measure_registry<NativeRegistryAPI>, measure_registry<CatalystRegistryAPI>, 67108864UL, summary);
+                benchmark_case(label, native, comparison, &registry_step_callbacks<NativeRegistryAPI>::measure_registry, &registry_step_callbacks<CatalystRegistryAPI>::measure_registry, 67108864UL, summary);
             }
         }
     }

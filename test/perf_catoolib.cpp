@@ -607,169 +607,173 @@ static BOOL cleanup(Trial<API>* t) {
 }
 
 // Each cycle either leaves the fixture unchanged or explicitly restores it.
+// Open Watcom cannot reliably take the address of a free function template specialization.
+// Static members of class templates preserve the same typed callback dispatch.
 template<typename API>
-static BOOL cycle(Trial<API>* t) {
-    BYTE end = (BYTE) (t->width - (NUINT) 1);
-    BYTE a = t->data[0], b = t->data[end];
-    BOOL ok = TRUE, valid = FALSE;
-    switch (t->kind) {
-        case MEMBER_LIFECYCLE: {
-            typename API::Member m;
-            ok = API::member_init(&m, t->width);
-            if (ok) ok = observe_member<API>(&m, t->width, 0, 0);
-            if (!API::member_free(&m)) ok = FALSE;
-            return ok;
-        }
-        case MEMBER_COPY: {
-            const BYTE* input = t->copyAlternate ? t->alternate : t->data;
-            API::member_set(&t->member, input);
-            API::member_get(&t->member, t->output);
-            t->copyAlternate = t->copyAlternate ? FALSE : TRUE;
-            observed = (BYTE) (t->output[0] ^ t->output[end]);
-            return t->output[0] == input[0] && t->output[end] == input[end] ? TRUE : FALSE;
-        }
-        case MEMBER_RESIZE: {
-            const NUINT grown = (NUINT) (t->width * (NUINT) 2);
-            if (!API::member_resize(&t->member, grown)) return FALSE;
-            const volatile BYTE* bytes = (const volatile BYTE*) t->member.data;
-            observed = bytes[grown - (NUINT) 1];
-            ok = observed == 0 && bytes[0] == a && bytes[end] == b ? TRUE : FALSE;
-            if (!API::member_resize(&t->member, t->width)) ok = FALSE;
-            return ok;
-        }
-        case OBJECT_EMPTY: {
-            typename API::Object o;
-            API::init(&o);
-            ok = API::count(&o) == 0 && API::capacity(&o) == 0 ? TRUE : FALSE;
-            if (!API::release(&o)) ok = FALSE;
-            return ok;
-        }
-        case OBJECT_RESIZE:
-            return API::expand(&t->object, (NUINT) (t->n * (NUINT) 2)) &&
-                   API::shrink(&t->object) && API::capacity(&t->object) == t->n ? TRUE : FALSE;
-        case OBJECT_ADD_REMOVE:
-            if (!API::add(&t->object, t->miss, t->data, t->width)) return FALSE;
-            ok = observe_member<API>(API::get(&t->object, t->miss), t->width, a, b);
-            if (!API::remove(&t->object, t->miss)) ok = FALSE;
-            return ok;
-        case OBJECT_DUPLICATE_MISS:
-            return API::add(&t->object, t->key, t->alternate, t->width) &&
-                   API::remove(&t->object, t->miss) && API::count(&t->object) == t->n ? TRUE : FALSE;
-        case OBJECT_LOOKUP_FIRST:
-            if (!API::contains(&t->object, 0)) return FALSE;
-            return observe_member<API>(API::get(&t->object, 0), t->width, 0x5A, (BYTE) (0x5A ^ end));
-        case OBJECT_LOOKUP_LAST:
-            if (!API::contains(&t->object, t->key)) return FALSE;
-            return observe_member<API>(API::get(&t->object, t->key), t->width, a, b);
-        case OBJECT_LOOKUP_MISS:
-            return !API::contains(&t->object, t->miss) && API::get(&t->object, t->miss) == 0 ? TRUE : FALSE;
-        case OBJECT_CONTAINS_FIRST:
-            return API::contains(&t->object, 0);
-        case OBJECT_CONTAINS_LAST:
-            return API::contains(&t->object, t->key);
-        case OBJECT_CONTAINS_MISS:
-            return !API::contains(&t->object, t->miss) ? TRUE : FALSE;
-        case OBJECT_GET_FIRST:
-            return observe_member<API>(API::get(&t->object, 0), t->width, 0x5A, (BYTE) (0x5A ^ end));
-        case OBJECT_GET_LAST:
-            return observe_member<API>(API::get(&t->object, t->key), t->width, a, b);
-        case OBJECT_GET_MISS:
-            return API::get(&t->object, t->miss) == 0 ? TRUE : FALSE;
-        case OBJECT_CLEAR_REFILL:
-            return API::clear(&t->object) && API::count(&t->object) == 0 &&
-                   fill<API>(&t->object, t->n, t->width) ? TRUE : FALSE;
-        case FIELD_RESOLVE: {
-            typename API::Field field;
-            if (!API::resolve(&field, &t->object, &t->key)) return FALSE;
-            if (field.object != &t->object || field.key == 0 ||
-                *(const BYTE*) field.key != t->key) return FALSE;
-            API::field_get(&field, t->output);
-            observed = (BYTE) (t->output[0] ^ t->output[end]);
-            return t->output[0] == a && t->output[end] == b ? TRUE : FALSE;
-        }
-        case FIELD_COPY:
-            API::field_set(&t->field, t->alternate);
-            API::field_get(&t->field, t->output);
-            observed = (BYTE) (t->output[0] ^ t->output[end]);
-            ok = t->output[0] == t->alternate[0] && t->output[end] == t->alternate[end] ? TRUE : FALSE;
-            API::field_set(&t->field, t->data);
-            return ok;
-        case METHOD_CALL:
-        case METHOD_DISPATCH: {
-            const BYTE args[] = { 0xA5 };
-            BYTE out = 0;
-            ok = API::invoke(&t->field, args, &out);
-            observed = out;
-            return ok && out == (BYTE) (0x5A ^ 0xA5) ? TRUE : FALSE;
-        }
-        case PROPERTY_ACCESS: {
-            const BYTE input = 0xA5, restore = 0x5A;
-            BYTE out = 0;
-            ok = API::property_set(&t->field, &input) && API::property_get(&t->field, &out);
-            observed = out;
-            if (!API::property_set(&t->field, &restore)) ok = FALSE;
-            return ok && out == input ? TRUE : FALSE;
-        }
-        case STRUCTURE_LIFECYCLE: {
-            typename API::Structure s;
-            ok = API::structure_init(&s, &t->object);
-            if (ok) ok = observe_member<API>(API::structure_get(&s, t->key), t->width, a, b);
-            if (!API::structure_free(&s)) ok = FALSE;
-            return ok;
-        }
-        case CLASS_LIFECYCLE: {
-            typename API::Class c;
-            ok = API::class_init(&c, &t->object);
-            if (ok) ok = observe_object<API>(API::class_object(&c), t->n, t->width);
-            if (!API::class_free(&c)) ok = FALSE;
-            return ok;
-        }
-        case CLASS_INSTANCE: {
-            typename API::Object o;
-            ok = API::class_create(&t->class_, &o);
-            if (ok) ok = observe_object<API>(&o, t->n, t->width);
-            if (!API::release(&o)) ok = FALSE;
-            return ok;
-        }
-        case CLASS_MIXED: {
-            typename API::Object o;
-            ok = API::class_create(&t->class_, &o);
-            if (ok) {
-                BYTE last = (BYTE) (t->n - (NUINT) 1);
-                NUINT size = (last & (BYTE) 1) ? t->width : (NUINT) 1;
-                ok = API::count(&o) == t->n &&
-                    observe_member<API>(API::get(&o, 0), 1, 0x5A, 0x5A) &&
-                    observe_member<API>(API::get(&o, last), size, (BYTE) (last ^ 0x5A),
-                        (BYTE) (last ^ 0x5A ^ (BYTE) (size - (NUINT) 1))) ? TRUE : FALSE;
+struct cycle_callbacks {
+    static BOOL cycle(Trial<API>* t) {
+        BYTE end = (BYTE) (t->width - (NUINT) 1);
+        BYTE a = t->data[0], b = t->data[end];
+        BOOL ok = TRUE, valid = FALSE;
+        switch (t->kind) {
+            case MEMBER_LIFECYCLE: {
+                typename API::Member m;
+                ok = API::member_init(&m, t->width);
+                if (ok) ok = observe_member<API>(&m, t->width, 0, 0);
+                if (!API::member_free(&m)) ok = FALSE;
+                return ok;
             }
-            if (!API::release(&o)) ok = FALSE;
-            return ok;
+            case MEMBER_COPY: {
+                const BYTE* input = t->copyAlternate ? t->alternate : t->data;
+                API::member_set(&t->member, input);
+                API::member_get(&t->member, t->output);
+                t->copyAlternate = t->copyAlternate ? FALSE : TRUE;
+                observed = (BYTE) (t->output[0] ^ t->output[end]);
+                return t->output[0] == input[0] && t->output[end] == input[end] ? TRUE : FALSE;
+            }
+            case MEMBER_RESIZE: {
+                const NUINT grown = (NUINT) (t->width * (NUINT) 2);
+                if (!API::member_resize(&t->member, grown)) return FALSE;
+                const volatile BYTE* bytes = (const volatile BYTE*) t->member.data;
+                observed = bytes[grown - (NUINT) 1];
+                ok = observed == 0 && bytes[0] == a && bytes[end] == b ? TRUE : FALSE;
+                if (!API::member_resize(&t->member, t->width)) ok = FALSE;
+                return ok;
+            }
+            case OBJECT_EMPTY: {
+                typename API::Object o;
+                API::init(&o);
+                ok = API::count(&o) == 0 && API::capacity(&o) == 0 ? TRUE : FALSE;
+                if (!API::release(&o)) ok = FALSE;
+                return ok;
+            }
+            case OBJECT_RESIZE:
+                return API::expand(&t->object, (NUINT) (t->n * (NUINT) 2)) &&
+                       API::shrink(&t->object) && API::capacity(&t->object) == t->n ? TRUE : FALSE;
+            case OBJECT_ADD_REMOVE:
+                if (!API::add(&t->object, t->miss, t->data, t->width)) return FALSE;
+                ok = observe_member<API>(API::get(&t->object, t->miss), t->width, a, b);
+                if (!API::remove(&t->object, t->miss)) ok = FALSE;
+                return ok;
+            case OBJECT_DUPLICATE_MISS:
+                return API::add(&t->object, t->key, t->alternate, t->width) &&
+                       API::remove(&t->object, t->miss) && API::count(&t->object) == t->n ? TRUE : FALSE;
+            case OBJECT_LOOKUP_FIRST:
+                if (!API::contains(&t->object, 0)) return FALSE;
+                return observe_member<API>(API::get(&t->object, 0), t->width, 0x5A, (BYTE) (0x5A ^ end));
+            case OBJECT_LOOKUP_LAST:
+                if (!API::contains(&t->object, t->key)) return FALSE;
+                return observe_member<API>(API::get(&t->object, t->key), t->width, a, b);
+            case OBJECT_LOOKUP_MISS:
+                return !API::contains(&t->object, t->miss) && API::get(&t->object, t->miss) == 0 ? TRUE : FALSE;
+            case OBJECT_CONTAINS_FIRST:
+                return API::contains(&t->object, 0);
+            case OBJECT_CONTAINS_LAST:
+                return API::contains(&t->object, t->key);
+            case OBJECT_CONTAINS_MISS:
+                return !API::contains(&t->object, t->miss) ? TRUE : FALSE;
+            case OBJECT_GET_FIRST:
+                return observe_member<API>(API::get(&t->object, 0), t->width, 0x5A, (BYTE) (0x5A ^ end));
+            case OBJECT_GET_LAST:
+                return observe_member<API>(API::get(&t->object, t->key), t->width, a, b);
+            case OBJECT_GET_MISS:
+                return API::get(&t->object, t->miss) == 0 ? TRUE : FALSE;
+            case OBJECT_CLEAR_REFILL:
+                return API::clear(&t->object) && API::count(&t->object) == 0 &&
+                       fill<API>(&t->object, t->n, t->width) ? TRUE : FALSE;
+            case FIELD_RESOLVE: {
+                typename API::Field field;
+                if (!API::resolve(&field, &t->object, &t->key)) return FALSE;
+                if (field.object != &t->object || field.key == 0 ||
+                    *(const BYTE*) field.key != t->key) return FALSE;
+                API::field_get(&field, t->output);
+                observed = (BYTE) (t->output[0] ^ t->output[end]);
+                return t->output[0] == a && t->output[end] == b ? TRUE : FALSE;
+            }
+            case FIELD_COPY:
+                API::field_set(&t->field, t->alternate);
+                API::field_get(&t->field, t->output);
+                observed = (BYTE) (t->output[0] ^ t->output[end]);
+                ok = t->output[0] == t->alternate[0] && t->output[end] == t->alternate[end] ? TRUE : FALSE;
+                API::field_set(&t->field, t->data);
+                return ok;
+            case METHOD_CALL:
+            case METHOD_DISPATCH: {
+                const BYTE args[] = { 0xA5 };
+                BYTE out = 0;
+                ok = API::invoke(&t->field, args, &out);
+                observed = out;
+                return ok && out == (BYTE) (0x5A ^ 0xA5) ? TRUE : FALSE;
+            }
+            case PROPERTY_ACCESS: {
+                const BYTE input = 0xA5, restore = 0x5A;
+                BYTE out = 0;
+                ok = API::property_set(&t->field, &input) && API::property_get(&t->field, &out);
+                observed = out;
+                if (!API::property_set(&t->field, &restore)) ok = FALSE;
+                return ok && out == input ? TRUE : FALSE;
+            }
+            case STRUCTURE_LIFECYCLE: {
+                typename API::Structure s;
+                ok = API::structure_init(&s, &t->object);
+                if (ok) ok = observe_member<API>(API::structure_get(&s, t->key), t->width, a, b);
+                if (!API::structure_free(&s)) ok = FALSE;
+                return ok;
+            }
+            case CLASS_LIFECYCLE: {
+                typename API::Class c;
+                ok = API::class_init(&c, &t->object);
+                if (ok) ok = observe_object<API>(API::class_object(&c), t->n, t->width);
+                if (!API::class_free(&c)) ok = FALSE;
+                return ok;
+            }
+            case CLASS_INSTANCE: {
+                typename API::Object o;
+                ok = API::class_create(&t->class_, &o);
+                if (ok) ok = observe_object<API>(&o, t->n, t->width);
+                if (!API::release(&o)) ok = FALSE;
+                return ok;
+            }
+            case CLASS_MIXED: {
+                typename API::Object o;
+                ok = API::class_create(&t->class_, &o);
+                if (ok) {
+                    BYTE last = (BYTE) (t->n - (NUINT) 1);
+                    NUINT size = (last & (BYTE) 1) ? t->width : (NUINT) 1;
+                    ok = API::count(&o) == t->n &&
+                        observe_member<API>(API::get(&o, 0), 1, 0x5A, 0x5A) &&
+                        observe_member<API>(API::get(&o, last), size, (BYTE) (last ^ 0x5A),
+                            (BYTE) (last ^ 0x5A ^ (BYTE) (size - (NUINT) 1))) ? TRUE : FALSE;
+                }
+                if (!API::release(&o)) ok = FALSE;
+                return ok;
+            }
+            case CLASS_EXTENSION: {
+                typename API::Class c;
+                ok = API::class_init(&c, &t->object);
+                if (ok) ok = API::class_extend(&c, &t->base);
+                if (ok) ok = observe_object<API>(API::class_object(&c), (NUINT) (t->n + t->n / (NUINT) 2), t->width);
+                if (!API::class_free(&c)) ok = FALSE;
+                return ok;
+            }
+            case INTERFACE_LIFECYCLE: {
+                typename API::Interface r;
+                ok = API::interface_init(&r, &t->object);
+                if (ok) ok = API::interface_validate(&r, &t->object, &valid) && valid ? TRUE : FALSE;
+                if (!API::interface_free(&r)) ok = FALSE;
+                return ok;
+            }
+            case INTERFACE_HIT:
+            case INTERFACE_MISS:
+            case INTERFACE_REORDERED:
+            case INTERFACE_PARTIAL_MISS:
+                ok = API::interface_validate(&t->interface_, &t->object, &valid);
+                observed = valid;
+                return ok && valid == ((t->kind == INTERFACE_HIT || t->kind == INTERFACE_REORDERED) ? TRUE : FALSE) ? TRUE : FALSE;
         }
-        case CLASS_EXTENSION: {
-            typename API::Class c;
-            ok = API::class_init(&c, &t->object);
-            if (ok) ok = API::class_extend(&c, &t->base);
-            if (ok) ok = observe_object<API>(API::class_object(&c), (NUINT) (t->n + t->n / (NUINT) 2), t->width);
-            if (!API::class_free(&c)) ok = FALSE;
-            return ok;
-        }
-        case INTERFACE_LIFECYCLE: {
-            typename API::Interface r;
-            ok = API::interface_init(&r, &t->object);
-            if (ok) ok = API::interface_validate(&r, &t->object, &valid) && valid ? TRUE : FALSE;
-            if (!API::interface_free(&r)) ok = FALSE;
-            return ok;
-        }
-        case INTERFACE_HIT:
-        case INTERFACE_MISS:
-        case INTERFACE_REORDERED:
-        case INTERFACE_PARTIAL_MISS:
-            ok = API::interface_validate(&t->interface_, &t->object, &valid);
-            observed = valid;
-            return ok && valid == ((t->kind == INTERFACE_HIT || t->kind == INTERFACE_REORDERED) ? TRUE : FALSE) ? TRUE : FALSE;
+        return FALSE;
     }
-    return FALSE;
-}
+};
 
 template<typename API>
 static BOOL verify_fixture(Trial<API>* t) {
@@ -803,20 +807,22 @@ static BOOL verify_fixture(Trial<API>* t) {
 }
 
 template<typename API>
-static Measurement measure(Trial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    BOOL ok = setup<API>(&t);
-    BOOL (*volatile operation)(Trial<API>*) = cycle<API>;
-    const std::clock_t start = std::clock();
-    for (unsigned long i = 0; ok && i < calls; ++i) {
-        ok = operation(&t);
-        observed = (BYTE) ok;
+struct measure_callbacks {
+    static Measurement measure(Trial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        BOOL ok = setup<API>(&t);
+        BOOL (*volatile operation)(Trial<API>*) = &cycle_callbacks<API>::cycle;
+        const std::clock_t start = std::clock();
+        for (unsigned long i = 0; ok && i < calls; ++i) {
+            ok = operation(&t);
+            observed = (BYTE) ok;
+        }
+        BOOL clockOk = elapsed(start, ticks);
+        if (ok && verify) ok = verify_fixture<API>(&t);
+        if (!cleanup<API>(&t)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
-    BOOL clockOk = elapsed(start, ticks);
-    if (ok && verify) ok = verify_fixture<API>(&t);
-    if (!cleanup<API>(&t)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+};
 
 static void report_failure(const char* label, Measurement result, Summary& summary) {
     if (result == MEASURE_CLOCK) report_unavailable(label, summary);
@@ -1049,57 +1055,59 @@ static void benchmark_wide_keys(Summary& summary) {
 // remain live until the clock is sampled, then their payloads are checked
 // and released outside the measured interval.
 template<typename API, BYTE BATCH>
-static Measurement measure_class_create(Trial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    BOOL ok = setup<API>(&t);
-    BOOL clockOk = TRUE;
-    unsigned long total = 0;
-    while (ok && clockOk && calls != 0) {
-        typename API::Object instances[BATCH];
-        BYTE count = calls < (unsigned long) BATCH ? (BYTE) calls : (BYTE) BATCH;
-        BYTE live = 0;
-        const std::clock_t start = std::clock();
-        for (; live < count; ++live) {
-            if (!API::class_create(&t.class_, &instances[live])) {
-                // A failed clone still owns any unreleased partial copy.
-                ++live;
-                ok = FALSE;
-                break;
+struct measure_class_create_callbacks {
+    static Measurement measure_class_create(Trial<API>& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        BOOL ok = setup<API>(&t);
+        BOOL clockOk = TRUE;
+        unsigned long total = 0;
+        while (ok && clockOk && calls != 0) {
+            typename API::Object instances[BATCH];
+            BYTE count = calls < (unsigned long) BATCH ? (BYTE) calls : (BYTE) BATCH;
+            BYTE live = 0;
+            const std::clock_t start = std::clock();
+            for (; live < count; ++live) {
+                if (!API::class_create(&t.class_, &instances[live])) {
+                    // A failed clone still owns any unreleased partial copy.
+                    ++live;
+                    ok = FALSE;
+                    break;
+                }
             }
-        }
-        unsigned long interval = 0;
-        if (!elapsed(start, &interval) || interval > ULONG_MAX - total) clockOk = FALSE;
-        else total += interval;
-        for (BYTE i = 0; i < live; ++i) {
-            if (ok) {
-                if (!observe_object<API>(&instances[i], t.n, t.width)) ok = FALSE;
-                if (verify && ok) {
-                    BYTE expected[PAYLOAD_LIMIT], actual[PAYLOAD_LIMIT];
-                    for (NUINT j = 0; j < t.n; ++j) {
-                        typename API::Member* member = API::get(&instances[i], (BYTE) j);
-                        if (!member || member->size != t.width) {
-                            ok = FALSE;
-                            break;
-                        }
-                        payload(expected, t.width, (BYTE) j);
-                        API::member_get(member, actual);
-                        for (NUINT k = 0; k < t.width; ++k)
-                            if (expected[k] != actual[k]) {
+            unsigned long interval = 0;
+            if (!elapsed(start, &interval) || interval > ULONG_MAX - total) clockOk = FALSE;
+            else total += interval;
+            for (BYTE i = 0; i < live; ++i) {
+                if (ok) {
+                    if (!observe_object<API>(&instances[i], t.n, t.width)) ok = FALSE;
+                    if (verify && ok) {
+                        BYTE expected[PAYLOAD_LIMIT], actual[PAYLOAD_LIMIT];
+                        for (NUINT j = 0; j < t.n; ++j) {
+                            typename API::Member* member = API::get(&instances[i], (BYTE) j);
+                            if (!member || member->size != t.width) {
                                 ok = FALSE;
                                 break;
                             }
-                        if (!ok) break;
+                            payload(expected, t.width, (BYTE) j);
+                            API::member_get(member, actual);
+                            for (NUINT k = 0; k < t.width; ++k)
+                                if (expected[k] != actual[k]) {
+                                    ok = FALSE;
+                                    break;
+                                }
+                            if (!ok) break;
+                        }
                     }
                 }
+                if (!API::release(&instances[i])) ok = FALSE;
             }
-            if (!API::release(&instances[i])) ok = FALSE;
+            calls -= count;
         }
-        calls -= count;
+        *ticks = total;
+        if (!cleanup<API>(&t)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
-    *ticks = total;
-    if (!cleanup<API>(&t)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+};
 
 static void benchmark_class_create(Summary& summary) {
     #if TARGET_SIZEOF_VOID_P >= 2
@@ -1132,8 +1140,8 @@ static void benchmark_class_create(Summary& summary) {
             native.width = comparison.width = width;
             char label[48];
             std::sprintf(label, "%lu members x %lu B", (unsigned long) n, (unsigned long) width);
-            benchmark_case(label, native, comparison, measure_class_create<NativeAPI, batch>,
-                           measure_class_create<CatalystAPI, batch>, 67108864UL, summary);
+            benchmark_case(label, native, comparison, &measure_class_create_callbacks<NativeAPI, batch>::measure_class_create,
+                           &measure_class_create_callbacks<CatalystAPI, batch>::measure_class_create, 67108864UL, summary);
         }
     }
 }
@@ -1149,8 +1157,8 @@ static void benchmark_class_batch(Summary& summary, NUINT n, NUINT width) {
     char label[64];
     std::sprintf(label, "%lu x %lu B, %lu live", (unsigned long) n,
         (unsigned long) width, (unsigned long) BATCH);
-    benchmark_case(label, native, comparison, measure_class_create<NativeAPI, BATCH>,
-        measure_class_create<CatalystAPI, BATCH>, 67108864UL, summary);
+    benchmark_case(label, native, comparison, &measure_class_create_callbacks<NativeAPI, BATCH>::measure_class_create,
+        &measure_class_create_callbacks<CatalystAPI, BATCH>::measure_class_create, 67108864UL, summary);
 }
 
 static void benchmark_class_pressure(Summary& summary) {
@@ -1176,53 +1184,55 @@ struct ExtensionTrial {
 };
 
 template<typename API>
-static Measurement measure_repeated_extension(ExtensionTrial& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
-    typename API::Object definition, incoming;
-    typename API::Class base[4];
-    BYTE live = 0;
-    API::init(&definition);
-    API::init(&incoming);
-    BOOL ok = API::expand(&definition, t.n) && fill<API>(&definition, t.n, 1) && API::expand(&incoming, 1);
-    while (ok && live < 4) {
-        BYTE key = (BYTE) (t.n + (NUINT) live);
-        BYTE data = (BYTE) (key ^ (BYTE) 0x5A);
-        if (!API::add(&incoming, key, &data, 1)) {
-            ok = FALSE;
-            break;
+struct measure_repeated_extension_callbacks {
+    static Measurement measure_repeated_extension(ExtensionTrial& t, unsigned long calls, unsigned long* ticks, BOOL verify) {
+        typename API::Object definition, incoming;
+        typename API::Class base[4];
+        BYTE live = 0;
+        API::init(&definition);
+        API::init(&incoming);
+        BOOL ok = API::expand(&definition, t.n) && fill<API>(&definition, t.n, 1) && API::expand(&incoming, 1);
+        while (ok && live < 4) {
+            BYTE key = (BYTE) (t.n + (NUINT) live);
+            BYTE data = (BYTE) (key ^ (BYTE) 0x5A);
+            if (!API::add(&incoming, key, &data, 1)) {
+                ok = FALSE;
+                break;
+            }
+            // Failed class_init leaves a freeable destination.
+            ok = API::class_init(&base[live], &incoming);
+            ++live;
+            if (!API::clear(&incoming)) ok = FALSE;
         }
-        // Failed class_init leaves a freeable destination.
-        ok = API::class_init(&base[live], &incoming);
-        ++live;
-        if (!API::clear(&incoming)) ok = FALSE;
-    }
-    const NUINT total = (NUINT) (t.n + (NUINT) 4);
-    const std::clock_t start = std::clock();
-    for (unsigned long i = 0; ok && i < calls; ++i) {
-        typename API::Class c;
-        ok = API::class_init(&c, &definition);
-        typename API::Object* object = API::class_object(&c);
-        if (ok && t.reserve) ok = API::expand(object, total);
-        for (BYTE j = 0; ok && j < 4; ++j) ok = API::class_extend(&c, &base[j]);
-        if (ok) ok = observe_object<API>(object, total, 1);
-        if (ok && verify && i == calls - 1) {
-            for (NUINT j = 0; j < total; ++j) {
-                typename API::Member* m = API::get(object, (BYTE) j);
-                BYTE expected = (BYTE) ((BYTE) j ^ (BYTE) 0x5A);
-                if (!observe_member<API>(m, 1, expected, expected)) {
-                    ok = FALSE;
-                    break;
+        const NUINT total = (NUINT) (t.n + (NUINT) 4);
+        const std::clock_t start = std::clock();
+        for (unsigned long i = 0; ok && i < calls; ++i) {
+            typename API::Class c;
+            ok = API::class_init(&c, &definition);
+            typename API::Object* object = API::class_object(&c);
+            if (ok && t.reserve) ok = API::expand(object, total);
+            for (BYTE j = 0; ok && j < 4; ++j) ok = API::class_extend(&c, &base[j]);
+            if (ok) ok = observe_object<API>(object, total, 1);
+            if (ok && verify && i == calls - 1) {
+                for (NUINT j = 0; j < total; ++j) {
+                    typename API::Member* m = API::get(object, (BYTE) j);
+                    BYTE expected = (BYTE) ((BYTE) j ^ (BYTE) 0x5A);
+                    if (!observe_member<API>(m, 1, expected, expected)) {
+                        ok = FALSE;
+                        break;
+                    }
                 }
             }
+            if (!API::class_free(&c)) ok = FALSE;
         }
-        if (!API::class_free(&c)) ok = FALSE;
+        BOOL clockOk = elapsed(start, ticks);
+        while (live != 0) if (!API::class_free(&base[--live])) ok = FALSE;
+        if (!API::release(&incoming)) ok = FALSE;
+        if (!API::release(&definition)) ok = FALSE;
+        if (!ok) return MEASURE_FAIL;
+        return clockOk ? MEASURE_OK : MEASURE_CLOCK;
     }
-    BOOL clockOk = elapsed(start, ticks);
-    while (live != 0) if (!API::class_free(&base[--live])) ok = FALSE;
-    if (!API::release(&incoming)) ok = FALSE;
-    if (!API::release(&definition)) ok = FALSE;
-    if (!ok) return MEASURE_FAIL;
-    return clockOk ? MEASURE_OK : MEASURE_CLOCK;
-}
+};
 
 static void benchmark_repeated_extension(Summary& summary) {
     const NUINT counts[] = {
@@ -1239,8 +1249,8 @@ static void benchmark_repeated_extension(Summary& summary) {
             ExtensionTrial comparison = native;
             char label[48];
             std::sprintf(label, "%lu + 4 (%s)", (unsigned long) counts[i], reserved ? "reserved" : "exact growth");
-            benchmark_case(label, native, comparison, measure_repeated_extension<NativeAPI>,
-                           measure_repeated_extension<CatalystAPI>, 67108864UL, summary);
+            benchmark_case(label, native, comparison, &measure_repeated_extension_callbacks<NativeAPI>::measure_repeated_extension,
+                           &measure_repeated_extension_callbacks<CatalystAPI>::measure_repeated_extension, 67108864UL, summary);
         }
     }
 }
@@ -1305,7 +1315,7 @@ static void benchmark_all(Summary& summary) {
                     std::sprintf(label, "%lu members x 1/%lu B", (unsigned long) n, (unsigned long) width);
                 else
                     std::sprintf(label, "%lu members x %lu B", (unsigned long) n, (unsigned long) width);
-                benchmark_case(label, native, comparison, measure<NativeAPI>, measure<CatalystAPI>, 67108864UL, summary);
+                benchmark_case(label, native, comparison, &measure_callbacks<NativeAPI>::measure, &measure_callbacks<CatalystAPI>::measure, 67108864UL, summary);
             }
         }
     }
