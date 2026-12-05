@@ -70,7 +70,16 @@ CATALYST_BOOL cattr_event_unsubscribe(EVENT* event, POINTERX operation, POINTERW
         --i;
         source -= stride;
         SUBSCRIBER subscriber;
+#if defined(_MSC_VER) && !defined(__clang__)
+        /* Keep this fixed-size scan copy inline without reading typed
+         * fields from untyped Array storage. */
+        BYTE* output = (BYTE*) &subscriber;
+        for (NUINT byte = 0; byte < stride; ++byte) {
+            output[byte] = source[byte];
+        }
+#else
         cattr_event_read_subscriber(&subscriber, source);
+#endif
         if (subscriber.operation == operation && subscriber.context == context) {
             catrl_array_remove_at(subscribers, i, stride);
             return TRUE;

@@ -701,6 +701,18 @@ void catmm_move(CATMMLIB_POINTERW destination, CATMMLIB_POINTER source, CATALYST
     }
 }
 
+#if CATMMLIB_BLOCK_COPY && TARGET_PLATFORM_LINUX && defined(__x86_64__)
+/* Reduce bytes straight from the bounded extent. Materializing separate
+ * word arrays makes GCC store and reload the entire block. */
+static inline BOOL catmm_equal_block(const BYTE* first, const BYTE* second) {
+    BYTE difference = 0;
+    for (BYTE i = 0; i < (BYTE) 128; ++i) {
+        difference = (BYTE) (difference | (BYTE) (first[i] ^ second[i]));
+    }
+    return difference == 0 ? TRUE : FALSE;
+}
+#endif
+
 CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, CATALYST_NUINT size) {
     const BYTE* first = (const BYTE*) memory1;
     const BYTE* second = (const BYTE*) memory2;
@@ -708,6 +720,16 @@ CATALYST_SBYTE catmm_compare(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2,
     if (size == 1) {
         return *first == *second ? (SBYTE) 0 : *first < *second ? (SBYTE) -1 : (SBYTE) 1;
     }
+#if CATMMLIB_BLOCK_COPY && TARGET_PLATFORM_LINUX && defined(__x86_64__)
+    if (size >= (NUINT) 128) {
+        if (*first != *second) return *first < *second ? (SBYTE) -1 : (SBYTE) 1;
+        while (size >= (NUINT) 128 && catmm_equal_block(first, second)) {
+            first += (NUINT) 128;
+            second += (NUINT) 128;
+            size = (NUINT) (size - (NUINT) 128);
+        }
+    }
+#endif
 #if CATMMLIB_BLOCK_COPY
     #if CATALYST_SUPPORTS_64BIT
     typedef ULONG CATMMLIB_COMPARE_WORD;
@@ -799,6 +821,16 @@ CATALYST_BOOL catmm_equals(CATMMLIB_POINTER memory1, CATMMLIB_POINTER memory2, C
     if (memory1 == memory2 || size == 0) return TRUE;
     const BYTE* first = (const BYTE*) memory1;
     const BYTE* second = (const BYTE*) memory2;
+#if CATMMLIB_BLOCK_COPY && TARGET_PLATFORM_LINUX && defined(__x86_64__)
+    if (size >= (NUINT) 128) {
+        if (*first != *second) return FALSE;
+        while (size >= (NUINT) 128 && catmm_equal_block(first, second)) {
+            first += (NUINT) 128;
+            second += (NUINT) 128;
+            size = (NUINT) (size - (NUINT) 128);
+        }
+    }
+#endif
 #if CATMMLIB_BLOCK_COPY && (CATALYST_SUPPORTS_64BIT || CATALYST_SUPPORTS_32BIT || CATALYST_SUPPORTS_16BIT)
     #if CATALYST_SUPPORTS_64BIT
     typedef ULONG CATMMLIB_EQUAL_WORD;
