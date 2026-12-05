@@ -11,6 +11,9 @@
     #undef FALSE
 #elif TARGET_PLATFORM_LINUX || TARGET_PLATFORM_DARWIN
     #include <pthread.h>
+    #if TARGET_PLATFORM_LINUX
+        #include <semaphore.h>
+    #endif
     #include <unistd.h>
     #include <time.h>
 #endif
@@ -658,7 +661,8 @@ enum Kind {
     EVENT_LIFECYCLE, EVENT_GROW, EVENT_REUSE, EVENT_REMOVE_FIRST, EVENT_MISS, EVENT_INVOKE,
     PROCESS_CAPTURE, PROCESS_EQUAL, THREAD_CAPTURE, THREAD_EQUAL, THREAD_LIFECYCLE,
     DISPATCHER_LIFECYCLE, COUNT_EMPTY, WAIT_EMPTY, POLL_EMPTY, INLINE_SUBMIT, INLINE_AWAIT,
-    PENDING_TIMEOUT, FULL_ADMISSION, SYNC_ROUNDTRIP, BATCH_FIFO, DIRECT_BATCH, PRIORITY_BATCH, CONTENTION, CLOSE_JOIN
+    PENDING_TIMEOUT, FULL_ADMISSION, SYNC_ROUNDTRIP, BATCH_FIFO, DIRECT_BATCH, PRIORITY_BATCH, CONTENTION, CLOSE_JOIN,
+    MUTEX_CYCLE, SEMAPHORE_CYCLE, MONITOR_POLL
 };
 
 struct Benchmark {
@@ -707,8 +711,176 @@ static const Benchmark benchmarks[] = {
     { "priority batch (128)", PRIORITY_BATCH, 128, 128, 1024UL },
     { "4 producers / capacity 2", CONTENTION, 2, 4, 4096UL },
     { "4 producers / capacity 128", CONTENTION, 128, 4, 4096UL },
-    { "dispatcher close / worker join", CLOSE_JOIN, 1, 1, 1024UL }
+    { "dispatcher close / worker join", CLOSE_JOIN, 1, 1, 1024UL },
+    { "mutex lock / update / unlock", MUTEX_CYCLE, 1, 1, 1048576UL },
+    { "semaphore wait / update / post", SEMAPHORE_CYCLE, 1, 1, 1048576UL },
+    { "monitor lock / predicate poll / unlock", MONITOR_POLL, 1, 1, 1048576UL }
 };
+
+// Both paths perform a protected update or predicate check and consume the
+// returned statuses; the timings are API costs, not isolated Result overhead.
+static Flag synchronization_ready(POINTERW arguments) {
+    return *(const Flag*) arguments;
+}
+
+struct NativeSynchronization {
+    typedef NativeMonitor Mutex;
+    typedef NativeMonitor Monitor;
+    #if TARGET_PLATFORM_WIN32
+    typedef HANDLE Semaphore;
+    #elif TARGET_PLATFORM_LINUX
+    typedef sem_t Semaphore;
+    #else
+    struct Semaphore {
+        NativeMonitor monitor;
+        NUINT count;
+    };
+    #endif
+
+    static void mutex_init(Mutex* mutex) { monitor_init(mutex); }
+    static Status mutex_lock(Mutex* mutex) {
+        monitor_lock(mutex);
+        return STATUS_CODE_SUCCESS;
+    }
+    static Status mutex_unlock(Mutex* mutex) {
+        monitor_unlock(mutex);
+        return STATUS_CODE_SUCCESS;
+    }
+    static void mutex_free(Mutex* mutex) { monitor_free(mutex); }
+
+    static void semaphore_init(Semaphore* semaphore) {
+        #if TARGET_PLATFORM_WIN32
+        *semaphore = CreateSemaphoreW(0, 1, 0x7FFFFFFF, 0);
+        require(*semaphore != 0, "native semaphore init");
+        #elif TARGET_PLATFORM_LINUX
+        require(sem_init(semaphore, 0, 1) == 0, "native semaphore init");
+        #else
+        monitor_init(&semaphore->monitor);
+        semaphore->count = 1;
+        #endif
+    }
+    static Status semaphore_wait(Semaphore* semaphore) {
+        #if TARGET_PLATFORM_WIN32
+        return WaitForSingleObject(*semaphore, INFINITE) == WAIT_OBJECT_0 ? STATUS_CODE_SUCCESS : STATUS_CODE_ERROR_INVALID_STATE;
+        #elif TARGET_PLATFORM_LINUX
+        return sem_wait(semaphore) == 0 ? STATUS_CODE_SUCCESS : STATUS_CODE_ERROR_INVALID_STATE;
+        #else
+        monitor_lock(&semaphore->monitor);
+        while (semaphore->count == 0) monitor_wait(&semaphore->monitor);
+        --semaphore->count;
+        monitor_unlock(&semaphore->monitor);
+        return STATUS_CODE_SUCCESS;
+        #endif
+    }
+    static Status semaphore_post(Semaphore* semaphore) {
+        #if TARGET_PLATFORM_WIN32
+        return ReleaseSemaphore(*semaphore, 1, 0) != 0 ? STATUS_CODE_SUCCESS : STATUS_CODE_ERROR_INVALID_STATE;
+        #elif TARGET_PLATFORM_LINUX
+        return sem_post(semaphore) == 0 ? STATUS_CODE_SUCCESS : STATUS_CODE_ERROR_INVALID_STATE;
+        #else
+        monitor_lock(&semaphore->monitor);
+        const NUINT contract_limit = TARGET_SIZEOF_VOID_P < 4 ? (NUINT) CATALYST_NUINT_MAX : (NUINT) 0x7FFFFFFFUL;
+        if (semaphore->count == contract_limit) {
+            monitor_unlock(&semaphore->monitor);
+            return STATUS_CODE_ERROR_BUFFER_OVERFLOW;
+        }
+        ++semaphore->count;
+        if (semaphore->count == 1) monitor_notify(&semaphore->monitor);
+        monitor_unlock(&semaphore->monitor);
+        return STATUS_CODE_SUCCESS;
+        #endif
+    }
+    static void semaphore_free(Semaphore* semaphore) {
+        #if TARGET_PLATFORM_WIN32
+        require(CloseHandle(*semaphore) != 0, "native semaphore free");
+        #elif TARGET_PLATFORM_LINUX
+        require(sem_destroy(semaphore) == 0, "native semaphore free");
+        #else
+        monitor_free(&semaphore->monitor);
+        #endif
+    }
+
+    static void monitor_create(Monitor* monitor) { monitor_init(monitor); }
+    static void monitor_acquire(Monitor* monitor) { monitor_lock(monitor); }
+    static Status monitor_poll(Monitor*, Flag (*ready)(POINTERW), POINTERW arguments) {
+        return ready(arguments) ? STATUS_CODE_SUCCESS : STATUS_CODE_ERROR_TIMEOUT;
+    }
+    static void monitor_release(Monitor* monitor) { monitor_unlock(monitor); }
+    static void monitor_destroy(Monitor* monitor) { monitor_free(monitor); }
+};
+
+struct CatalystSynchronization {
+    typedef MUTEX Mutex;
+    typedef SEMAPHORE Semaphore;
+    typedef MONITOR Monitor;
+
+    static void mutex_init(Mutex* mutex) { expect(cattr_mutex_create(mutex).status, STATUS_CODE_SUCCESS); }
+    static Status mutex_lock(Mutex* mutex) { return cattr_mutex_lock(mutex).status; }
+    static Status mutex_unlock(Mutex* mutex) { return cattr_mutex_unlock(mutex).status; }
+    static void mutex_free(Mutex* mutex) { expect(cattr_mutex_free(mutex).status, STATUS_CODE_SUCCESS); }
+    static void semaphore_init(Semaphore* semaphore) { expect(cattr_semaphore_create(semaphore, 1).status, STATUS_CODE_SUCCESS); }
+    static Status semaphore_wait(Semaphore* semaphore) { return cattr_semaphore_wait(semaphore).status; }
+    static Status semaphore_post(Semaphore* semaphore) { return cattr_semaphore_post(semaphore).status; }
+    static void semaphore_free(Semaphore* semaphore) { expect(cattr_semaphore_free(semaphore).status, STATUS_CODE_SUCCESS); }
+    static void monitor_create(Monitor* monitor) { expect(cattr_monitor_create(monitor).status, STATUS_CODE_SUCCESS); }
+    static void monitor_acquire(Monitor* monitor) { cattr_monitor_lock(monitor); }
+    static Status monitor_poll(Monitor* monitor, Flag (*ready)(POINTERW), POINTERW arguments) { return cattr_monitor_wait(monitor, 0, ready, arguments).status; }
+    static void monitor_release(Monitor* monitor) { cattr_monitor_unlock(monitor); }
+    static void monitor_destroy(Monitor* monitor) { expect(cattr_monitor_free(monitor).status, STATUS_CODE_SUCCESS); }
+};
+
+template<class API> static double measure_synchronization(Kind kind, unsigned long calls) {
+    double start, end;
+    CallbackCount value = { { 0, 0, 0 } };
+    volatile Status acquired = STATUS_CODE_SUCCESS;
+    volatile Status released = STATUS_CODE_SUCCESS;
+    if (kind == MUTEX_CYCLE) {
+        typename API::Mutex mutex;
+        API::mutex_init(&mutex);
+        start = now_seconds();
+        for (unsigned long i = 0; i < calls; ++i) {
+            acquired = API::mutex_lock(&mutex);
+            expect(acquired, STATUS_CODE_SUCCESS);
+            increment(&value);
+            released = API::mutex_unlock(&mutex);
+            expect(released, STATUS_CODE_SUCCESS);
+        }
+        end = now_seconds();
+        API::mutex_free(&mutex);
+    } else if (kind == SEMAPHORE_CYCLE) {
+        typename API::Semaphore semaphore;
+        API::semaphore_init(&semaphore);
+        start = now_seconds();
+        for (unsigned long i = 0; i < calls; ++i) {
+            acquired = API::semaphore_wait(&semaphore);
+            expect(acquired, STATUS_CODE_SUCCESS);
+            increment(&value);
+            released = API::semaphore_post(&semaphore);
+            expect(released, STATUS_CODE_SUCCESS);
+        }
+        end = now_seconds();
+        API::semaphore_free(&semaphore);
+    } else {
+        typename API::Monitor monitor;
+        API::monitor_create(&monitor);
+        Status (*volatile poll)(typename API::Monitor*, Flag (*)(POINTERW), POINTERW) = &API::monitor_poll;
+        Flag ready = FALSE;
+        start = now_seconds();
+        for (unsigned long i = 0; i < calls; ++i) {
+            API::monitor_acquire(&monitor);
+            ready = !ready ? TRUE : FALSE;
+            acquired = poll(&monitor, synchronization_ready, &ready);
+            expect(acquired, ready ? STATUS_CODE_SUCCESS : STATUS_CODE_ERROR_TIMEOUT);
+            increment(&value);
+            API::monitor_release(&monitor);
+        }
+        end = now_seconds();
+        API::monitor_destroy(&monitor);
+    }
+    require(count_matches(&value, calls), "synchronization workload updates");
+    require(end >= start, "monotonic synchronization elapsed");
+    return end - start;
+}
 
 // Both implementations use the same indirect API calls to prevent the
 // compiler from eliminating empty or invariant operations in Release builds.
@@ -1032,6 +1204,17 @@ static double median(double a, double b, double c) {
 }
 
 static void pair(const Benchmark* b, unsigned long calls, Flag reverse, double* native, double* comparison) {
+    if (b->kind >= MUTEX_CYCLE && b->kind <= MONITOR_POLL) {
+        if (reverse) {
+            *comparison = measure_synchronization<CatalystSynchronization>(b->kind, calls);
+            *native = measure_synchronization<NativeSynchronization>(b->kind, calls);
+        } else {
+            *native = measure_synchronization<NativeSynchronization>(b->kind, calls);
+            *comparison = measure_synchronization<CatalystSynchronization>(b->kind, calls);
+        }
+        return;
+    }
+
     if (reverse) {
         *comparison = measure<Catalyst>(b, calls);
         *native = measure<Native>(b, calls);
@@ -1055,6 +1238,7 @@ int main() {
     std::printf("Equality rows include an identical indirect call to prevent invariant-call elimination.\n");
     std::printf("Lifecycle rows report the named group, not individual calls. Close/join includes clock overhead.\n");
     std::printf("Zero-timeout rows measure nonblocking outcomes, not timer accuracy.\n");
+    std::printf("Synchronization cycles are uncontended; monitor polls alternate ready and timeout.\n");
     std::printf("Relative difference includes algorithm and ownership costs, not Result reporting alone.\n\n");
     std::printf("%-42s %13s %13s %12s %13s %s\n", "Workload", "Native ns/op", "Catalyst ns/op", "Difference", "Catalyst op/s", "Assessment");
     const NUINT count = (NUINT) (sizeof(benchmarks) / sizeof(benchmarks[0]));

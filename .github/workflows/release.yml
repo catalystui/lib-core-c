@@ -195,7 +195,21 @@ jobs:
             $name = "test_${module}lib$suffix"
             $program = Join-Path $output $name
             if (!(Test-Path $program -PathType Leaf)) { throw "Missing $program" }
-            & $program
+            if ($module -eq 'cattr') {
+              # Bound the synchronization tests on every release runner.
+              $process = Start-Process -FilePath (Resolve-Path -LiteralPath $program).Path -NoNewWindow -PassThru
+              try {
+                if (!$process.WaitForExit(120000)) {
+                  Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue
+                  throw "$name timed out after 120 seconds"
+                }
+                if ($process.ExitCode -ne 0) { throw "$name failed with exit code $($process.ExitCode)" }
+              } finally {
+                $process.Dispose()
+              }
+            } else {
+              & $program
+            }
           }
           $name = "lib-core-c-$env:RELEASE_TAG-$env:TARGET_VENDOR-$env:TARGET_SYSTEM-$env:TARGET_ARCHITECTURE"
           New-Item -ItemType Directory -Force dist | Out-Null
