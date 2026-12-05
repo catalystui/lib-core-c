@@ -70,7 +70,7 @@ typedef struct CATTRLIB_THREAD {
     CATMMLIB_POINTERW state;
 } CATTRLIB_THREAD;
 
-/** An exclusive, non-recursive process-local lock. Owns its native state. */
+/** An exclusive, non-recursive process-local lock that owns its native state. */
 typedef struct CATTRLIB_MUTEX {
     CATMMLIB_POINTERW state;
 } CATTRLIB_MUTEX;
@@ -80,7 +80,7 @@ typedef struct CATTRLIB_SEMAPHORE {
     CATMMLIB_POINTERW state;
 } CATTRLIB_SEMAPHORE;
 
-/** Exclusive lock with a condition for coordinating waiters. Owns its native state. */
+/** Exclusive lock owning native state and providing a condition for coordinating waiters. */
 typedef struct CATTRLIB_MONITOR {
     CATMMLIB_POINTERW state;
 } CATTRLIB_MONITOR;
@@ -169,7 +169,7 @@ CATTRLIB_API CATALYST_RESULT cattr_thread_free(CATTRLIB_THREAD* thread);
  * C API :: MUTEX OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/** Establish an unlocked mutex in unused storage. Failure leaves null state or state for free only. */
+/** Establish an unlocked mutex in unused storage, leaving null or cleanup-only state on failure. */
 CATTRLIB_API CATALYST_RESULT cattr_mutex_create(CATTRLIB_MUTEX* mutex);
 
 /** Acquire a live mutex not already owned by the caller, blocking if needed. */
@@ -201,7 +201,7 @@ CATTRLIB_API CATALYST_RESULT cattr_semaphore_free(CATTRLIB_SEMAPHORE* semaphore)
  * C API :: MONITOR OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/** Establish an unlocked monitor. Failure leaves null state or state for free only. */
+/** Establish an unlocked monitor, leaving null or cleanup-only state on failure. */
 CATTRLIB_API CATALYST_RESULT cattr_monitor_create(CATTRLIB_MONITOR* monitor);
 
 /** Acquire a live monitor not already owned by the calling thread. */

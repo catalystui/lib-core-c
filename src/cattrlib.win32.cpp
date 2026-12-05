@@ -34,25 +34,25 @@ static RESULT cattr_win32_release(POINTERW* state) {
 
 CATALYST_RESULT cattr_platform_mutex_create(POINTERW* state) {
     RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(SRWLOCK));
-    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0, 0x01, allocation.detail);
+    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, CATTRLIB_CONTEXT_NATIVE_MUTEX_CREATE, 0x01, allocation.detail);
     InitializeSRWLock((SRWLOCK*) *state);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_MUTEX_CREATE, 0x04, 0);
 }
 
 CATALYST_RESULT cattr_platform_mutex_lock(POINTERW state) {
     AcquireSRWLockExclusive((SRWLOCK*) state);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_MUTEX_LOCK, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_mutex_unlock(POINTERW state) {
     ReleaseSRWLockExclusive((SRWLOCK*) state);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_MUTEX_UNLOCK, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
     RESULT release = cattr_win32_release(state);
-    if (!status_code_is_success(release.status)) return RESULT(release.status, 0, 0x03, release.detail);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+    if (!status_code_is_success(release.status)) return RESULT(release.status, CATTRLIB_CONTEXT_NATIVE_MUTEX_FREE, 0x03, release.detail);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_MUTEX_FREE, 0x04, 0);
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -61,31 +61,31 @@ CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
 
 CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, NUINT initial_count) {
     HANDLE handle = CreateSemaphoreW(0, (::LONG) initial_count, (::LONG) CATTRLIB_SEMAPHORE_LIMIT, 0);
-    if (handle == 0) return RESULT(cattr_win32_status(GetLastError()), 0, 0x03, 0);
+    if (handle == 0) return RESULT(cattr_win32_status(GetLastError()), CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_CREATE, 0x03, 0);
     *state = (POINTERW) handle;
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x05, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_CREATE, 0x05, 0);
 }
 
 CATALYST_RESULT cattr_platform_semaphore_wait(POINTERW state) {
     DWORD waited = WaitForSingleObject((HANDLE) state, INFINITE);
-    if (waited == WAIT_FAILED) return RESULT(cattr_win32_status(GetLastError()), 0, 0x01, 0);
-    if (waited != WAIT_OBJECT_0) return RESULT(STATUS_CODE_ERROR_INVALID_STATE, 0, 0x03, 0);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+    if (waited == WAIT_FAILED) return RESULT(cattr_win32_status(GetLastError()), CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_WAIT, 0x01, 0);
+    if (waited != WAIT_OBJECT_0) return RESULT(STATUS_CODE_ERROR_INVALID_STATE, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_WAIT, 0x03, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_WAIT, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_semaphore_post(POINTERW state) {
     if (ReleaseSemaphore((HANDLE) state, 1, 0) == 0) {
         DWORD error = GetLastError();
-        if (error == ERROR_TOO_MANY_POSTS) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0, 0x02, 0);
-        return RESULT(cattr_win32_status(error), 0, 0x01, 0);
+        if (error == ERROR_TOO_MANY_POSTS) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_POST, 0x02, 0);
+        return RESULT(cattr_win32_status(error), CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_POST, 0x01, 0);
     }
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x03, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_POST, 0x03, 0);
 }
 
 CATALYST_RESULT cattr_platform_semaphore_free(POINTERW* state) {
-    if (CloseHandle((HANDLE) *state) == 0) return RESULT(cattr_win32_status(GetLastError()), 0, 0x02, 0);
+    if (CloseHandle((HANDLE) *state) == 0) return RESULT(cattr_win32_status(GetLastError()), CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_FREE, 0x02, 0);
     *state = 0;
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_FREE, 0x04, 0);
 }
 
 /* -------------------------------------------------------------------------------------------------

@@ -31,11 +31,11 @@ typedef ::CATTRLIB_EVENT EVENT;
 typedef ::CATTRLIB_PROCESS PROCESS;
 /** A path of execution within a process. Owns its state; borrows its process and arguments. */
 typedef ::CATTRLIB_THREAD THREAD;
-/** An exclusive, non-recursive process-local lock. Owns its native state. */
+/** An exclusive, non-recursive process-local lock that owns its native state. */
 typedef ::CATTRLIB_MUTEX MUTEX;
 /** An unnamed process-local semaphore owning its native permit counter. */
 typedef ::CATTRLIB_SEMAPHORE SEMAPHORE;
-/** Exclusive lock with a condition for coordinating waiters. Owns its native state. */
+/** Exclusive lock owning native state and providing a condition for coordinating waiters. */
 typedef ::CATTRLIB_MONITOR MONITOR;
 /** Selects work for an associated thread. Owns its events and storage; borrows the thread. Change subscriptions only at quiescence. */
 typedef ::CATTRLIB_DISPATCHER DISPATCHER;
@@ -126,7 +126,7 @@ inline RESULT thread_free(THREAD* thread) {
  * C++ API :: MUTEX OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/** Establish an unlocked mutex in unused storage. Failure leaves null state or state for free only. */
+/** Establish an unlocked mutex in unused storage, leaving null or cleanup-only state on failure. */
 inline RESULT mutex_create(MUTEX* mutex) {
     return ::cattr_mutex_create(mutex);
 }
@@ -174,7 +174,7 @@ inline RESULT semaphore_free(SEMAPHORE* semaphore) {
  * C++ API :: MONITOR OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-/** Establish an unlocked monitor. Failure leaves null state or state for free only. */
+/** Establish an unlocked monitor, leaving null or cleanup-only state on failure. */
 inline RESULT monitor_create(MONITOR* monitor) {
     return ::cattr_monitor_create(monitor);
 }

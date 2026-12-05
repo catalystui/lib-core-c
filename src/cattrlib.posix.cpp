@@ -44,41 +44,41 @@ struct CATTRLIB_POSIX_MUTEX {
 
 CATALYST_RESULT cattr_platform_mutex_create(POINTERW* state) {
     RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_POSIX_MUTEX));
-    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0, 0x01, allocation.detail);
+    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, CATTRLIB_CONTEXT_NATIVE_MUTEX_CREATE, 0x01, allocation.detail);
     CATTRLIB_POSIX_MUTEX* mutex = (CATTRLIB_POSIX_MUTEX*) *state;
     mutex->initialized = FALSE;
     int error = pthread_mutex_init(&mutex->native, 0);
     if (error != 0) {
         RESULT cleanup = cattr_posix_release(state);
-        if (!status_code_is_success(cleanup.status)) return RESULT(cleanup.status, 0, 0x03, cleanup.detail);
-        return RESULT(cattr_posix_status(error), 0, 0x02, 0);
+        if (!status_code_is_success(cleanup.status)) return RESULT(cleanup.status, CATTRLIB_CONTEXT_NATIVE_MUTEX_CREATE, 0x03, cleanup.detail);
+        return RESULT(cattr_posix_status(error), CATTRLIB_CONTEXT_NATIVE_MUTEX_CREATE, 0x02, 0);
     }
     mutex->initialized = TRUE;
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_MUTEX_CREATE, 0x04, 0);
 }
 
 CATALYST_RESULT cattr_platform_mutex_lock(POINTERW state) {
     int error = pthread_mutex_lock(&((CATTRLIB_POSIX_MUTEX*) state)->native);
-    if (error != 0) return RESULT(cattr_posix_status(error), 0, 0x01, 0);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+    if (error != 0) return RESULT(cattr_posix_status(error), CATTRLIB_CONTEXT_NATIVE_MUTEX_LOCK, 0x01, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_MUTEX_LOCK, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_mutex_unlock(POINTERW state) {
     int error = pthread_mutex_unlock(&((CATTRLIB_POSIX_MUTEX*) state)->native);
-    if (error != 0) return RESULT(cattr_posix_status(error), 0, 0x01, 0);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+    if (error != 0) return RESULT(cattr_posix_status(error), CATTRLIB_CONTEXT_NATIVE_MUTEX_UNLOCK, 0x01, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_MUTEX_UNLOCK, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
     CATTRLIB_POSIX_MUTEX* mutex = (CATTRLIB_POSIX_MUTEX*) *state;
     if (mutex->initialized) {
         int error = pthread_mutex_destroy(&mutex->native);
-        if (error != 0) return RESULT(cattr_posix_status(error), 0, 0x02, 0);
+        if (error != 0) return RESULT(cattr_posix_status(error), CATTRLIB_CONTEXT_NATIVE_MUTEX_FREE, 0x02, 0);
         mutex->initialized = FALSE;
     }
     RESULT release = cattr_posix_release(state);
-    if (!status_code_is_success(release.status)) return RESULT(release.status, 0, 0x03, release.detail);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+    if (!status_code_is_success(release.status)) return RESULT(release.status, CATTRLIB_CONTEXT_NATIVE_MUTEX_FREE, 0x03, release.detail);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_MUTEX_FREE, 0x04, 0);
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -93,50 +93,50 @@ struct CATTRLIB_POSIX_SEMAPHORE {
 
 CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, NUINT initial_count) {
     unsigned int nativeCount = (unsigned int) initial_count;
-    if ((NUINT) nativeCount != initial_count) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0, 0x06, 1);
+    if ((NUINT) nativeCount != initial_count) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_CREATE, 0x06, 1);
     RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_POSIX_SEMAPHORE));
-    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0, 0x02, allocation.detail);
+    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_CREATE, 0x02, allocation.detail);
     CATTRLIB_POSIX_SEMAPHORE* semaphore = (CATTRLIB_POSIX_SEMAPHORE*) *state;
     semaphore->initialized = FALSE;
     if (sem_init(&semaphore->native, 0, nativeCount) != 0) {
         int error = errno;
         RESULT released = cattr_posix_release(state);
-        if (!status_code_is_success(released.status)) return RESULT(released.status, 0, 0x04, released.detail);
+        if (!status_code_is_success(released.status)) return RESULT(released.status, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_CREATE, 0x04, released.detail);
         STATUS_CODE status = cattr_posix_status(error);
         if (error == EINVAL) status = STATUS_CODE_ERROR_INVALID_ARGUMENT;
         else if (error == ENOSPC) status = STATUS_CODE_ERROR_ALLOCATION_FAILED;
         else if (error == ENOSYS) status = STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED;
-        return RESULT(status, 0, 0x03, error == EINVAL ? (BYTE) 1 : (BYTE) 0);
+        return RESULT(status, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_CREATE, 0x03, error == EINVAL ? (BYTE) 1 : (BYTE) 0);
     }
     semaphore->initialized = TRUE;
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x05, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_CREATE, 0x05, 0);
 }
 
 CATALYST_RESULT cattr_platform_semaphore_wait(POINTERW state) {
     sem_t* native = &((CATTRLIB_POSIX_SEMAPHORE*) state)->native;
-    if (sem_wait(native) != 0) return RESULT(cattr_posix_status(errno), 0, 0x01, 0);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+    if (sem_wait(native) != 0) return RESULT(cattr_posix_status(errno), CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_WAIT, 0x01, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_WAIT, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_platform_semaphore_post(POINTERW state) {
     sem_t* native = &((CATTRLIB_POSIX_SEMAPHORE*) state)->native;
     if (sem_post(native) != 0) {
         int error = errno;
-        if (error == EOVERFLOW) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0, 0x02, 0);
-        return RESULT(cattr_posix_status(error), 0, 0x01, 0);
+        if (error == EOVERFLOW) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_POST, 0x02, 0);
+        return RESULT(cattr_posix_status(error), CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_POST, 0x01, 0);
     }
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x03, 0);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_POST, 0x03, 0);
 }
 
 CATALYST_RESULT cattr_platform_semaphore_free(POINTERW* state) {
     CATTRLIB_POSIX_SEMAPHORE* semaphore = (CATTRLIB_POSIX_SEMAPHORE*) *state;
     if (semaphore->initialized) {
-        if (sem_destroy(&semaphore->native) != 0) return RESULT(cattr_posix_status(errno), 0, 0x02, 0);
+        if (sem_destroy(&semaphore->native) != 0) return RESULT(cattr_posix_status(errno), CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_FREE, 0x02, 0);
         semaphore->initialized = FALSE;
     }
     RESULT released = cattr_posix_release(state);
-    if (!status_code_is_success(released.status)) return RESULT(released.status, 0, 0x03, released.detail);
-    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+    if (!status_code_is_success(released.status)) return RESULT(released.status, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_FREE, 0x03, released.detail);
+    return RESULT(STATUS_CODE_SUCCESS, CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_FREE, 0x04, 0);
 }
 #endif
 

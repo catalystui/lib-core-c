@@ -782,7 +782,7 @@ Establish a semaphore with `initial_count` available permits. If creation fails,
 
 **Parameters:**
 
-- `semaphore`: Writable unused record with no owned state.
+- `semaphore`: Writable unused record with no owned state.\
 - `initial_count`: Number of initial permits. Zero is valid. Limited to the lower of 2,147,483,647 and `CATALYST_NUINT_MAX`. The Linux native limit may be lower.
 
 **C++ equivalent:** `catalyst::semaphore_create`.
@@ -793,13 +793,13 @@ Establish a semaphore with `initial_count` available permits. If creation fails,
 
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
-| `0x81170101` | `ERROR_INVALID_ARGUMENT`: count exceeds the CATTRLIB permit limit | Validate initial permit count | Argument index: `initial_count` |
+| `0x81170101` | `ERROR_INVALID_ARGUMENT`: count exceeds the CATTRLIB permit limit | Validate initial permit count | Argument index: `1` (`initial_count`) |
 | `0x84170200` | `ERROR_ACCESS_DENIED`: heap allocation was denied on macOS | Allocate platform state | — |
 | `0x86170200` | `ERROR_SYSTEM_NOT_SUPPORTED`: native page configuration is unavailable on macOS | Allocate platform state | — |
 | `0x90170200` | `ERROR_BUFFER_OVERFLOW`: native storage extent cannot be represented | Allocate platform state | — |
 | `0x91170200` | `ERROR_ALLOCATION_FAILED`: heap allocation failed | Allocate platform state | — |
-| `0x81170601` | `ERROR_INVALID_ARGUMENT`: count cannot be represented by the native Linux parameter | Validate count before conversion | Argument index: `initial_count` |
-| `0x81170301` | `ERROR_INVALID_ARGUMENT`: count exceeds the Linux native limit | Initialize semaphore | Argument index: `initial_count` |
+| `0x81170601` | `ERROR_INVALID_ARGUMENT`: count cannot be represented by the native Linux parameter | Validate native count representation | Argument index: `1` (`initial_count`) |
+| `0x81170301` | `ERROR_INVALID_ARGUMENT`: count exceeds the Linux native limit | Initialize semaphore | Argument index: `1` (`initial_count`) |
 | `0x82170300` | `ERROR_INVALID_STATE`: native state or operation failed | Initialize native semaphore or Core monitor | — |
 | `0x84170300` | `ERROR_ACCESS_DENIED`: native operation was denied | Initialize native semaphore or Core monitor | — |
 | `0x86170300` | `ERROR_SYSTEM_NOT_SUPPORTED`: native operation is unsupported | Initialize native semaphore or Core monitor | — |
@@ -921,7 +921,10 @@ Establish a live unlocked monitor. On failure, null state owns nothing; nonnull 
 
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
-| `0xSS1B01DD` | Preserved allocation failure | Allocate native state | Preserved allocation detail |
+| `0x841B0100` | `ERROR_ACCESS_DENIED`: Mach allocation denied (macOS) | Allocate native state | — |
+| `0x861B0100` | `ERROR_SYSTEM_NOT_SUPPORTED`: backing page size unavailable or unrepresentable (macOS) | Allocate native state | — |
+| `0x901B0100` | `ERROR_BUFFER_OVERFLOW`: backing extent unrepresentable | Allocate native state | — |
+| `0x911B0100` | `ERROR_ALLOCATION_FAILED`: backing allocation failed | Allocate native state | — |
 | `0x911B0200` | Allocation failed | Initialize POSIX mutex | — |
 | `0x841B0200` | Access denied | Initialize POSIX mutex | — |
 | `0x821B0200` | Invalid state | Initialize POSIX mutex | — |
@@ -972,9 +975,9 @@ Evaluate readiness under exclusive ownership. When false and the timeout is nonz
 
 **Parameters:**
 
-- `monitor`: Live monitor owned by the calling thread.
-- `timeout`: Milliseconds; zero checks without sleeping and `CATALYST_NUINT_MAX` waits indefinitely.
-- `ready`: Predicate that returns normally without reentering the monitor or waiting for its progress.
+- `monitor`: Live monitor owned by the calling thread.\
+- `timeout`: Milliseconds; zero checks without sleeping and `CATALYST_NUINT_MAX` waits indefinitely.\
+- `ready`: Predicate that returns normally without reentering the monitor or waiting for its progress.\
 - `arguments`: Borrowed context valid until return.
 
 **C++ equivalent:** `catalyst::monitor_wait`.
@@ -1041,7 +1044,8 @@ Release native resources. Failure permits retry only. Success clears the record.
 | `0x821D0100` | Invalid state | Destroy POSIX condition | — |
 | `0x821D0200` | Invalid state | Destroy POSIX condition attributes | — |
 | `0x821D0300` | Invalid state | Destroy POSIX mutex | — |
-| `0xSS1D04DD` | Preserved release failure | Free native storage | Preserved release detail |
+| `0x821D0400` | `ERROR_INVALID_STATE`: backing release or pending cleanup failed | Free native storage | — |
+| `0x841D0400` | `ERROR_ACCESS_DENIED`: Mach backing release or pending cleanup denied (macOS) | Free native storage | — |
 | `0x011D0500` | Success without change | Keep empty record | — |
 | `0x001D0600` | Success | Clear native ownership | — |
 

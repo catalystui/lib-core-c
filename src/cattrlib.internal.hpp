@@ -33,6 +33,16 @@ CATTRLIB_PRIVATE CATALYST_BOOL cattr_platform_thread_equals(CATMMLIB_POINTER fir
 CATTRLIB_PRIVATE CATALYST_BOOL cattr_platform_thread_is_current(CATMMLIB_POINTER state);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_thread_free(CATMMLIB_POINTERW* state);
 
+/* Private CATTRLIB Result contexts, shared across native backends. */
+#define CATTRLIB_CONTEXT_NATIVE_MUTEX_CREATE ((CATALYST_BYTE) 0x1E)
+#define CATTRLIB_CONTEXT_NATIVE_MUTEX_LOCK ((CATALYST_BYTE) 0x1F)
+#define CATTRLIB_CONTEXT_NATIVE_MUTEX_UNLOCK ((CATALYST_BYTE) 0x20)
+#define CATTRLIB_CONTEXT_NATIVE_MUTEX_FREE ((CATALYST_BYTE) 0x21)
+#define CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_CREATE ((CATALYST_BYTE) 0x22)
+#define CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_WAIT ((CATALYST_BYTE) 0x23)
+#define CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_POST ((CATALYST_BYTE) 0x24)
+#define CATTRLIB_CONTEXT_NATIVE_SEMAPHORE_FREE ((CATALYST_BYTE) 0x25)
+
 /* A mutex is exclusive and non-recursive. Lock/unlock require live state.
  * Create and free preserve cleanup-only storage when a release fails. */
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_create(CATMMLIB_POINTERW* state);
