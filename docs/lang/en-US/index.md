@@ -29,7 +29,7 @@ Core provides portable C ABI building blocks based on the [Foundational Definiti
 Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmetic, using wider representations where beneficial. It supports every CatalystUI layer and sensory domain; platform-specific services require a native backend.
 
 > [!NOTE]
-> Core is in beta development (1.0.0-beta.5). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), and object-oriented composites are implemented. API and ABI stability are not yet guaranteed.
+> Core is in beta development (1.0.0-beta.5). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), object-oriented composites, and bounded Result tracing are implemented. API and ABI stability are not yet guaranteed.
 
 ## Contents
 
@@ -116,6 +116,15 @@ Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmeti
 <small style="opacity:0.8;margin-top:auto;">Link: <code>catoo</code></small>
 </div>
 
+<div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 19%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 3%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">
+<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block;width:32px;height:32px;margin:0.15rem auto 0.8rem;opacity:0.9;"><path d="M4 5h16M4 10h12M4 15h8M4 20h4"/></svg>
+
+**[CATDBLIB](api-reference/catdblib/index.md)**
+
+<p style="margin:0 0 0.85rem;max-width:20rem;">Record bounded diagnostic traces of operation Results.</p>
+<small style="opacity:0.8;margin-top:auto;">Link: <code>catdb</code></small>
+</div>
+
 </div>
 
 ## Getting Started
@@ -155,6 +164,7 @@ Core provides the same namespaced CMake targets when built from source or instal
 | CATSTLIB | `Catalyst::catst_static` | `Catalyst::catst_shared` |
 | CATTRLIB (where implemented) | `Catalyst::cattr_static` | `Catalyst::cattr_shared` |
 | CATOOLIB | `Catalyst::catoo_static` | `Catalyst::catoo_shared` |
+| CATDBLIB | `Catalyst::catdb_static` | `Catalyst::catdb_shared` |
 
 Targets propagate public include directories, the generated target configuration, shared-library import definitions, and required library dependencies. Choose a consistent static or shared dependency chain; do not embed independent copies of stateful Core libraries into multiple shared libraries.
 
