@@ -31,6 +31,54 @@ static RESULT cattr_posix_release(POINTERW* state) {
 }
 
 /* -------------------------------------------------------------------------------------------------
+ * MUTEX
+ * ------------------------------------------------------------------------------------------------- */
+
+struct CATTRLIB_POSIX_MUTEX {
+    pthread_mutex_t native;
+    BOOL initialized;
+};
+
+CATALYST_RESULT cattr_platform_mutex_create(POINTERW* state) {
+    RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_POSIX_MUTEX));
+    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0, 0x01, allocation.detail);
+    CATTRLIB_POSIX_MUTEX* mutex = (CATTRLIB_POSIX_MUTEX*) *state;
+    mutex->initialized = FALSE;
+    int error = pthread_mutex_init(&mutex->native, 0);
+    if (error != 0) {
+        RESULT cleanup = cattr_posix_release(state);
+        if (!status_code_is_success(cleanup.status)) return RESULT(cleanup.status, 0, 0x03, cleanup.detail);
+        return RESULT(cattr_posix_status(error), 0, 0x02, 0);
+    }
+    mutex->initialized = TRUE;
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+}
+
+CATALYST_RESULT cattr_platform_mutex_lock(POINTERW state) {
+    int error = pthread_mutex_lock(&((CATTRLIB_POSIX_MUTEX*) state)->native);
+    if (error != 0) return RESULT(cattr_posix_status(error), 0, 0x01, 0);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+}
+
+CATALYST_RESULT cattr_platform_mutex_unlock(POINTERW state) {
+    int error = pthread_mutex_unlock(&((CATTRLIB_POSIX_MUTEX*) state)->native);
+    if (error != 0) return RESULT(cattr_posix_status(error), 0, 0x01, 0);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+}
+
+CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
+    CATTRLIB_POSIX_MUTEX* mutex = (CATTRLIB_POSIX_MUTEX*) *state;
+    if (mutex->initialized) {
+        int error = pthread_mutex_destroy(&mutex->native);
+        if (error != 0) return RESULT(cattr_posix_status(error), 0, 0x02, 0);
+        mutex->initialized = FALSE;
+    }
+    RESULT release = cattr_posix_release(state);
+    if (!status_code_is_success(release.status)) return RESULT(release.status, 0, 0x03, release.detail);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+}
+
+/* -------------------------------------------------------------------------------------------------
  * PROCESS IDENTITY
  * ------------------------------------------------------------------------------------------------- */
 

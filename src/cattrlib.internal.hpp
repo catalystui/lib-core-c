@@ -33,6 +33,13 @@ CATTRLIB_PRIVATE CATALYST_BOOL cattr_platform_thread_equals(CATMMLIB_POINTER fir
 CATTRLIB_PRIVATE CATALYST_BOOL cattr_platform_thread_is_current(CATMMLIB_POINTER state);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_thread_free(CATMMLIB_POINTERW* state);
 
+/* A mutex is exclusive and non-recursive. Lock/unlock require live state.
+ * Create and free preserve cleanup-only storage when a release fails. */
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_create(CATMMLIB_POINTERW* state);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_lock(CATMMLIB_POINTERW state);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_unlock(CATMMLIB_POINTERW state);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_free(CATMMLIB_POINTERW* state);
+
 /* Monitor operations require initialized native state. Unlock, notify and
  * wait require ownership; wait returns locked even on failure.
  * Shared code checks the initial predicate under lock. Enter backend wait

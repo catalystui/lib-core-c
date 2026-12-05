@@ -70,6 +70,11 @@ typedef struct CATTRLIB_THREAD {
     CATMMLIB_POINTERW state;
 } CATTRLIB_THREAD;
 
+/** An exclusive, non-recursive process-local lock. Owns its native state. */
+typedef struct CATTRLIB_MUTEX {
+    CATMMLIB_POINTERW state;
+} CATTRLIB_MUTEX;
+
 /** Selects work for an associated thread. Owns its events and storage; borrows the thread. Change subscriptions only at quiescence. */
 typedef struct CATTRLIB_DISPATCHER {
     CATTRLIB_THREAD* thread;
@@ -149,6 +154,22 @@ CATTRLIB_API CATALYST_BOOL cattr_thread_equals(const CATTRLIB_THREAD* thread1, c
 
 /** Release a captured, unstarted, joined or failed thread after all borrowers finish. */
 CATTRLIB_API CATALYST_RESULT cattr_thread_free(CATTRLIB_THREAD* thread);
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: MUTEX OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an unlocked mutex in unused storage. Failure leaves null state or state for free only. */
+CATTRLIB_API CATALYST_RESULT cattr_mutex_create(CATTRLIB_MUTEX* mutex);
+
+/** Acquire a live mutex not already owned by the caller, blocking if needed. */
+CATTRLIB_API CATALYST_RESULT cattr_mutex_lock(CATTRLIB_MUTEX* mutex);
+
+/** Release a live mutex owned by the caller. */
+CATTRLIB_API CATALYST_RESULT cattr_mutex_unlock(CATTRLIB_MUTEX* mutex);
+
+/** Release unlocked mutex resources after all users finish; a failed release permits only retry. */
+CATTRLIB_API CATALYST_RESULT cattr_mutex_free(CATTRLIB_MUTEX* mutex);
 
 /* -------------------------------------------------------------------------------------------------
  * C API :: DISPATCHER OPERATIONS

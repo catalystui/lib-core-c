@@ -31,6 +31,8 @@ typedef ::CATTRLIB_EVENT EVENT;
 typedef ::CATTRLIB_PROCESS PROCESS;
 /** A path of execution within a process. Owns its state; borrows its process and arguments. */
 typedef ::CATTRLIB_THREAD THREAD;
+/** An exclusive, non-recursive process-local lock. Owns its native state. */
+typedef ::CATTRLIB_MUTEX MUTEX;
 /** Selects work for an associated thread. Owns its events and storage; borrows the thread. Change subscriptions only at quiescence. */
 typedef ::CATTRLIB_DISPATCHER DISPATCHER;
 
@@ -114,6 +116,30 @@ inline BOOL thread_equals(const THREAD* thread1, const THREAD* thread2) {
 /** Release a captured, unstarted, joined or failed thread after all borrowers finish. */
 inline RESULT thread_free(THREAD* thread) {
     return ::cattr_thread_free(thread);
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * C++ API :: MUTEX OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an unlocked mutex in unused storage. Failure leaves null state or state for free only. */
+inline RESULT mutex_create(MUTEX* mutex) {
+    return ::cattr_mutex_create(mutex);
+}
+
+/** Acquire a live mutex not already owned by the caller, blocking if needed. */
+inline RESULT mutex_lock(MUTEX* mutex) {
+    return ::cattr_mutex_lock(mutex);
+}
+
+/** Release a live mutex owned by the caller. */
+inline RESULT mutex_unlock(MUTEX* mutex) {
+    return ::cattr_mutex_unlock(mutex);
+}
+
+/** Release unlocked mutex resources after all users finish; a failed release permits only retry. */
+inline RESULT mutex_free(MUTEX* mutex) {
+    return ::cattr_mutex_free(mutex);
 }
 
 /* -------------------------------------------------------------------------------------------------

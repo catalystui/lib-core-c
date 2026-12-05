@@ -192,6 +192,32 @@ CATALYST_RESULT cattr_thread_free(THREAD* thread) {
 }
 
 /* -------------------------------------------------------------------------------------------------
+ * C API :: MUTEX OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+CATALYST_RESULT cattr_mutex_create(MUTEX* mutex) {
+    mutex->state = 0;
+    RESULT creation = cattr_platform_mutex_create(&mutex->state);
+    return RESULT(creation.status, 0x13, creation.operation, creation.detail);
+}
+
+CATALYST_RESULT cattr_mutex_lock(MUTEX* mutex) {
+    RESULT acquire = cattr_platform_mutex_lock(mutex->state);
+    return RESULT(acquire.status, 0x14, acquire.operation, acquire.detail);
+}
+
+CATALYST_RESULT cattr_mutex_unlock(MUTEX* mutex) {
+    RESULT release = cattr_platform_mutex_unlock(mutex->state);
+    return RESULT(release.status, 0x15, release.operation, release.detail);
+}
+
+CATALYST_RESULT cattr_mutex_free(MUTEX* mutex) {
+    if (mutex->state == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x16, 0x01, 0);
+    RESULT release = cattr_platform_mutex_free(&mutex->state);
+    return RESULT(release.status, 0x16, release.operation, release.detail);
+}
+
+/* -------------------------------------------------------------------------------------------------
  * C API :: DISPATCHER OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 

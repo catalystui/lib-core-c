@@ -29,6 +29,33 @@ static RESULT cattr_win32_release(POINTERW* state) {
 }
 
 /* -------------------------------------------------------------------------------------------------
+ * MUTEX
+ * ------------------------------------------------------------------------------------------------- */
+
+CATALYST_RESULT cattr_platform_mutex_create(POINTERW* state) {
+    RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(SRWLOCK));
+    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0, 0x01, allocation.detail);
+    InitializeSRWLock((SRWLOCK*) *state);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+}
+
+CATALYST_RESULT cattr_platform_mutex_lock(POINTERW state) {
+    AcquireSRWLockExclusive((SRWLOCK*) state);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+}
+
+CATALYST_RESULT cattr_platform_mutex_unlock(POINTERW state) {
+    ReleaseSRWLockExclusive((SRWLOCK*) state);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+}
+
+CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
+    RESULT release = cattr_win32_release(state);
+    if (!status_code_is_success(release.status)) return RESULT(release.status, 0, 0x03, release.detail);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+}
+
+/* -------------------------------------------------------------------------------------------------
  * PROCESS IDENTITY
  * ------------------------------------------------------------------------------------------------- */
 

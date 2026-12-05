@@ -1,6 +1,6 @@
 # CATTRLIB
 
-Provides Event, Process, Thread and Dispatcher operations for notification, execution and work selection.
+Provides Event, Process, Thread, Mutex and Dispatcher operations for notification, execution, synchronization and work selection.
 
 **C Header:** `cattrlib.h`  
 **C++ Header:** `cattrlib.hpp`  
@@ -24,6 +24,8 @@ CATTRLIB implements FRELSPEC Process, Thread, and Dispatcher relationships. Cata
 Standalone Events own ordered subscriber Arrays, borrow contexts, and invoke synchronously on the calling thread without native event handles. Synchronize mutation against all access; unchanged Events allow concurrent invocation with synchronized contexts. Do not change subscriptions or free during invocation.
 
 Initialize unused storage; do not shallow-copy owners, change fields, or free allocations separately. Processes outlive borrowing Threads, which outlive borrowing Dispatchers. Preserve executable/argument lifetimes and serialize lifecycle changes against external use. Dispatchers synchronize submission, counting, waiting, polling, and closing internally.
+
+Standalone mutexes provide exclusive, process-local ownership. Successful unlock and subsequent lock synchronize access to protected data between threads. Acquisition may block; no fairness or acquisition order is guaranteed. Mutexes are non-recursive and do not remain useful after their owning thread exits without unlocking.
 
 The associated thread services its dispatcher through wait and poll; the dispatcher neither starts nor joins it. Same-thread submissions execute directly without queue selection. Close admission before service ends if callers may submit or wait; establish quiescence before free. Callbacks must return normally; native cancellation, forced termination, and cyclic awaited dependencies are outside the contract.
 
@@ -50,6 +52,7 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [CATTRLIB_EVENT](#cattrlib_event) | Ordered collection of subscribers. |
 | [CATTRLIB_PROCESS](#cattrlib_process) | Bounded flow of execution. |
 | [CATTRLIB_THREAD](#cattrlib_thread) | Path of execution within a process. |
+| [CATTRLIB_MUTEX](#cattrlib_mutex) | Exclusive, non-recursive lock. |
 | [CATTRLIB_DISPATCHER](#cattrlib_dispatcher) | Mechanism selecting work for a thread. |
 
 ### Functions
@@ -82,6 +85,15 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [cattr_thread_wait](#cattr_thread_wait) | Join a started thread. |
 | [cattr_thread_equals](#cattr_thread_equals) | Compare thread identities. |
 | [cattr_thread_free](#cattr_thread_free) | Release thread state. |
+
+#### Mutex
+
+| Function | Behavior |
+| --- | --- |
+| [cattr_mutex_create](#cattr_mutex_create) | Establish an unlocked mutex. |
+| [cattr_mutex_lock](#cattr_mutex_lock) | Acquire exclusive ownership. |
+| [cattr_mutex_unlock](#cattr_mutex_unlock) | Release ownership. |
+| [cattr_mutex_free](#cattr_mutex_free) | Release quiescent mutex storage. |
 
 #### Dispatcher
 
@@ -185,6 +197,22 @@ typedef struct CATTRLIB_THREAD {
 - `state`: Owned opaque native and lifecycle state.
 
 **C++ equivalent:** `catalyst::THREAD`.
+
+### CATTRLIB_MUTEX
+
+An exclusive, non-recursive lock for use by threads within one process. Do not copy a live record or access its native state directly.
+
+```c
+typedef struct CATTRLIB_MUTEX {
+    CATMMLIB_POINTERW state;
+} CATTRLIB_MUTEX;
+```
+
+**Fields:**
+
+- `state`: Owned native state, or null when empty.
+
+**C++ equivalent:** `catalyst::MUTEX`.
 
 ### CATTRLIB_DISPATCHER
 
@@ -577,6 +605,106 @@ Release a captured, unstarted, joined or failed thread. Started threads must be 
 | `0x89090300` | `ERROR_INTERRUPTED`: Native operation interrupted | Release thread state | — |
 | `0x91090300` | `ERROR_ALLOCATION_FAILED`: Native resources unavailable | Release thread state | — |
 | `0x00090500` | `SUCCESS` | Clear ownership | — |
+
+### Mutex
+
+#### cattr_mutex_create
+
+```c
+CATALYST_RESULT cattr_mutex_create(CATTRLIB_MUTEX* mutex);
+```
+
+Establish a new unlocked mutex. Failure leaves null state unless native initialization and its cleanup both fail, in which case only `cattr_mutex_free` is permitted.
+
+**Parameters:**
+
+- `mutex`: Writable unused record with no owned state.
+
+**C++ equivalent:** `catalyst::mutex_create`.
+
+**Context:** `0x13`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0xSS1301DD` | Preserved allocation failure | Allocate native storage | Preserved allocation detail |
+| `0xSS130200` | Mapped POSIX error | Initialize pthread mutex | — |
+| `0xSS1303DD` | Preserved cleanup failure | Release storage after failed initialization | Preserved cleanup detail |
+| `0x00130400` | `SUCCESS` | Establish unlocked native state | — |
+
+#### cattr_mutex_lock
+
+```c
+CATALYST_RESULT cattr_mutex_lock(CATTRLIB_MUTEX* mutex);
+```
+
+Acquire the mutex, blocking until available. Success makes the calling thread its sole owner. Failure does not acquire ownership.
+
+**Parameters:**
+
+- `mutex`: Live mutex not already owned by the calling thread.
+
+**C++ equivalent:** `catalyst::mutex_lock`.
+
+**Context:** `0x14`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0xSS140100` | Mapped POSIX error | Acquire native mutex | — |
+| `0x00140200` | `SUCCESS` | Acquire exclusive ownership | — |
+
+#### cattr_mutex_unlock
+
+```c
+CATALYST_RESULT cattr_mutex_unlock(CATTRLIB_MUTEX* mutex);
+```
+
+Release ownership so another thread can acquire the mutex. Ownership is not transferred directly to a particular waiter.
+
+**Parameters:**
+
+- `mutex`: Live mutex owned by the calling thread.
+
+**C++ equivalent:** `catalyst::mutex_unlock`.
+
+**Context:** `0x15`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0xSS150100` | Mapped POSIX error | Release native mutex | — |
+| `0x00150200` | `SUCCESS` | Release exclusive ownership | — |
+
+#### cattr_mutex_free
+
+```c
+CATALYST_RESULT cattr_mutex_free(CATTRLIB_MUTEX* mutex);
+```
+
+Release the resources of an unlocked mutex. All users, including blocked acquirers, must have finished. Successful free clears state; a failed release retains remaining resources for another free attempt only.
+
+**Parameters:**
+
+- `mutex`: Unlocked, quiescent mutex; also accepts an empty or cleanup-only record.
+
+**C++ equivalent:** `catalyst::mutex_free`.
+
+**Context:** `0x16`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x01160100` | `SUCCESS_NOOP` | Keep empty record | — |
+| `0xSS160200` | Mapped POSIX error | Destroy pthread mutex | — |
+| `0xSS1603DD` | Preserved release failure | Free native storage | Preserved release detail |
+| `0x00160400` | `SUCCESS` | Clear ownership | — |
+
+On Linux and macOS the mutex uses the same pthread API as CATTRLIB's internal synchronization. On Windows it uses an exclusive SRW lock. Native types are not part of the public ABI.
 
 ### Dispatcher
 
