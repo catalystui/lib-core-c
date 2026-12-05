@@ -198,23 +198,36 @@ CATALYST_RESULT cattr_thread_free(THREAD* thread) {
 CATALYST_RESULT cattr_mutex_create(MUTEX* mutex) {
     mutex->state = 0;
     RESULT creation = cattr_platform_mutex_create(&mutex->state);
-    return RESULT(creation.status, 0x13, creation.operation, creation.detail);
+    if (status_code_is_success(creation.status)) return RESULT(STATUS_CODE_SUCCESS, 0x13, 0x04, 0);
+    switch (creation.operation) {
+        case CATTRLIB_OP_NATIVE_MUTEX_CREATE_ALLOCATE: return RESULT(creation.status, 0x13, 0x01, creation.detail);
+        case CATTRLIB_OP_NATIVE_MUTEX_CREATE_CLEANUP: return RESULT(creation.status, 0x13, 0x03, creation.detail);
+        case CATTRLIB_OP_NATIVE_MUTEX_CREATE_INITIALIZE:
+        default: return RESULT(creation.status, 0x13, 0x02, creation.detail);
+    }
 }
 
 CATALYST_RESULT cattr_mutex_lock(MUTEX* mutex) {
     RESULT acquire = cattr_platform_mutex_lock(mutex->state);
-    return RESULT(acquire.status, 0x14, acquire.operation, acquire.detail);
+    if (!status_code_is_success(acquire.status)) return RESULT(acquire.status, 0x14, 0x01, acquire.detail);
+    return RESULT(STATUS_CODE_SUCCESS, 0x14, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_mutex_unlock(MUTEX* mutex) {
     RESULT release = cattr_platform_mutex_unlock(mutex->state);
-    return RESULT(release.status, 0x15, release.operation, release.detail);
+    if (!status_code_is_success(release.status)) return RESULT(release.status, 0x15, 0x01, release.detail);
+    return RESULT(STATUS_CODE_SUCCESS, 0x15, 0x02, 0);
 }
 
 CATALYST_RESULT cattr_mutex_free(MUTEX* mutex) {
     if (mutex->state == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x16, 0x01, 0);
     RESULT release = cattr_platform_mutex_free(&mutex->state);
-    return RESULT(release.status, 0x16, release.operation, release.detail);
+    if (status_code_is_success(release.status)) return RESULT(STATUS_CODE_SUCCESS, 0x16, 0x04, 0);
+    switch (release.operation) {
+        case CATTRLIB_OP_NATIVE_MUTEX_FREE_DESTROY: return RESULT(release.status, 0x16, 0x02, release.detail);
+        case CATTRLIB_OP_NATIVE_MUTEX_FREE_RELEASE:
+        default: return RESULT(release.status, 0x16, 0x03, release.detail);
+    }
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -225,23 +238,45 @@ CATALYST_RESULT cattr_semaphore_create(SEMAPHORE* semaphore, NUINT initial_count
     semaphore->state = 0;
     if (initial_count > CATTRLIB_SEMAPHORE_LIMIT) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x17, 0x01, 1);
     RESULT created = cattr_platform_semaphore_create(&semaphore->state, initial_count);
-    return RESULT(created.status, 0x17, created.operation, created.detail);
+    if (status_code_is_success(created.status)) return RESULT(STATUS_CODE_SUCCESS, 0x17, 0x05, 0);
+    switch (created.operation) {
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_CREATE_ALLOCATE: return RESULT(created.status, 0x17, 0x02, created.detail);
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_CREATE_CLEANUP: return RESULT(created.status, 0x17, 0x04, created.detail);
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_CREATE_NATIVE_COUNT: return RESULT(created.status, 0x17, 0x06, created.detail);
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_CREATE_INITIALIZE:
+        default: return RESULT(created.status, 0x17, 0x03, created.detail);
+    }
 }
 
 CATALYST_RESULT cattr_semaphore_wait(SEMAPHORE* semaphore) {
     RESULT waited = cattr_platform_semaphore_wait(semaphore->state);
-    return RESULT(waited.status, 0x18, waited.operation, waited.detail);
+    if (status_code_is_success(waited.status)) return RESULT(STATUS_CODE_SUCCESS, 0x18, 0x02, 0);
+    switch (waited.operation) {
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_WAIT_UNEXPECTED_WAIT: return RESULT(waited.status, 0x18, 0x03, waited.detail);
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_WAIT_WAIT:
+        default: return RESULT(waited.status, 0x18, 0x01, waited.detail);
+    }
 }
 
 CATALYST_RESULT cattr_semaphore_post(SEMAPHORE* semaphore) {
     RESULT posted = cattr_platform_semaphore_post(semaphore->state);
-    return RESULT(posted.status, 0x19, posted.operation, posted.detail);
+    if (status_code_is_success(posted.status)) return RESULT(STATUS_CODE_SUCCESS, 0x19, 0x03, 0);
+    switch (posted.operation) {
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_POST_OVERFLOW: return RESULT(posted.status, 0x19, 0x02, posted.detail);
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_POST_POST:
+        default: return RESULT(posted.status, 0x19, 0x01, posted.detail);
+    }
 }
 
 CATALYST_RESULT cattr_semaphore_free(SEMAPHORE* semaphore) {
     if (semaphore->state == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x1A, 0x01, 0);
     RESULT released = cattr_platform_semaphore_free(&semaphore->state);
-    return RESULT(released.status, 0x1A, released.operation, released.detail);
+    if (status_code_is_success(released.status)) return RESULT(STATUS_CODE_SUCCESS, 0x1A, 0x04, 0);
+    switch (released.operation) {
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_FREE_DESTROY: return RESULT(released.status, 0x1A, 0x02, released.detail);
+        case CATTRLIB_OP_NATIVE_SEMAPHORE_FREE_RELEASE:
+        default: return RESULT(released.status, 0x1A, 0x03, released.detail);
+    }
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -251,8 +286,16 @@ CATALYST_RESULT cattr_semaphore_free(SEMAPHORE* semaphore) {
 CATALYST_RESULT cattr_monitor_create(MONITOR* monitor) {
     monitor->state = 0;
     RESULT created = cattr_platform_monitor_create(&monitor->state, FALSE);
-    if (!status_code_is_success(created.status)) return RESULT(created.status, 0x1B, created.operation, created.detail);
-    return RESULT(STATUS_CODE_SUCCESS, 0x1B, 0x08, 0);
+    if (status_code_is_success(created.status)) return RESULT(STATUS_CODE_SUCCESS, 0x1B, 0x08, 0);
+    switch (created.operation) {
+        case CATTRLIB_OP_NATIVE_MONITOR_CREATE_INITIALIZE_MUTEX: return RESULT(created.status, 0x1B, 0x02, created.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_CREATE_INITIALIZE_ATTRIBUTES: return RESULT(created.status, 0x1B, 0x03, created.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_CREATE_SELECT_CLOCK: return RESULT(created.status, 0x1B, 0x04, created.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_CREATE_INITIALIZE_CONDITION: return RESULT(created.status, 0x1B, 0x05, created.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_CREATE_DESTROY_ATTRIBUTES: return RESULT(created.status, 0x1B, 0x06, created.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_CREATE_ALLOCATE:
+        default: return RESULT(created.status, 0x1B, 0x01, created.detail);
+    }
 }
 
 void cattr_monitor_lock(MONITOR* monitor) {
@@ -267,11 +310,19 @@ CATALYST_RESULT cattr_monitor_wait(MONITOR* monitor, NUINT timeout, BOOL (*ready
     if (ready(arguments)) return RESULT(STATUS_CODE_SUCCESS, 0x1C, 0x01, 0);
     if (timeout == 0) return RESULT(STATUS_CODE_ERROR_TIMEOUT, 0x1C, 0x02, 0);
     RESULT wait = cattr_platform_monitor_wait(monitor->state, timeout, ready, arguments);
-#if TARGET_PLATFORM_WIN32
-    return RESULT(wait.status, 0x1C, (BYTE) (wait.operation + 0x08), wait.detail);
-#else
-    return RESULT(wait.status, 0x1C, wait.operation, wait.detail);
-#endif
+    switch (wait.operation) {
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_START_CLOCK: return RESULT(wait.status, 0x1C, 0x03, wait.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_CURRENT_CLOCK: return RESULT(wait.status, 0x1C, 0x04, wait.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_POSIX_TIMEOUT: return RESULT(wait.status, 0x1C, 0x05, wait.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_DEADLINE: return RESULT(wait.status, 0x1C, 0x06, wait.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_DEADLINE_CARRY: return RESULT(wait.status, 0x1C, 0x07, wait.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_POSIX_READY: return RESULT(STATUS_CODE_SUCCESS, 0x1C, 0x09, 0);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_WIN32_TIMEOUT: return RESULT(wait.status, 0x1C, 0x0B, wait.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_WIN32_WAIT: return RESULT(wait.status, 0x1C, 0x0C, wait.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_WIN32_READY: return RESULT(STATUS_CODE_SUCCESS, 0x1C, 0x0D, 0);
+        case CATTRLIB_OP_NATIVE_MONITOR_WAIT_POSIX_WAIT:
+        default: return RESULT(wait.status, 0x1C, 0x08, wait.detail);
+    }
 }
 
 void cattr_monitor_notify_all(MONITOR* monitor) {
@@ -282,11 +333,13 @@ CATALYST_RESULT cattr_monitor_free(MONITOR* monitor) {
     if (monitor->state == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x1D, 0x05, 0);
     RESULT released = cattr_platform_monitor_free(&monitor->state, monitor->state);
     if (status_code_is_success(released.status)) return RESULT(STATUS_CODE_SUCCESS, 0x1D, 0x06, 0);
-#if TARGET_PLATFORM_WIN32
-    return RESULT(released.status, 0x1D, 0x04, released.detail);
-#else
-    return RESULT(released.status, 0x1D, released.operation, released.detail);
-#endif
+    switch (released.operation) {
+        case CATTRLIB_OP_NATIVE_MONITOR_FREE_DESTROY_CONDITION: return RESULT(released.status, 0x1D, 0x01, released.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_FREE_DESTROY_ATTRIBUTES: return RESULT(released.status, 0x1D, 0x02, released.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_FREE_DESTROY_MUTEX: return RESULT(released.status, 0x1D, 0x03, released.detail);
+        case CATTRLIB_OP_NATIVE_MONITOR_FREE_RELEASE:
+        default: return RESULT(released.status, 0x1D, 0x04, released.detail);
+    }
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -422,7 +475,7 @@ static inline RESULT cattr_wait(CATTRLIB_DISPATCHER_STATE* state, NUINT timeout,
     ++state->waiters;
     RESULT result = cattr_platform_monitor_wait(state->monitor, timeout, ready, arguments);
     --state->waiters;
-    return result;
+    return RESULT(result.status, 0x08, 0x03, result.detail);
 }
 
 /* Enter and return locked. Admit once; invoke subscribers outside the monitor.
