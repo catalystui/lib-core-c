@@ -29,7 +29,7 @@ Core provides portable C ABI building blocks based on the [Foundational Definiti
 Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmetic, using wider representations where beneficial. It supports every CatalystUI layer and sensory domain; platform-specific services require a native backend.
 
 > [!NOTE]
-> Core is in beta development (1.0.0-beta.5). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), object-oriented composites, and bounded Result tracing are implemented. API and ABI stability are not yet guaranteed.
+> Core is in beta development (1.0.0-beta.6). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), object-oriented composites, and bounded Result tracing are implemented. API and ABI stability are not yet guaranteed.
 
 ## Contents
 

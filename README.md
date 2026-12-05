@@ -27,7 +27,7 @@ Codepoints use native 32-bit unsigned values when available, and UTF-16LE code u
 ## Development Status
 
 > [!NOTE]
-> Core is in beta development (1.0.0-beta.5). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), object-oriented composites, and bounded Result tracing are implemented. API and ABI stability are not yet guaranteed.
+> Core is in beta development (1.0.0-beta.6). Foundational types, text encoding, memory, numeric and binary conversion, collections, UTF-8 strings, threading (on supported platforms), object-oriented composites, and bounded Result tracing are implemented. API and ABI stability are not yet guaranteed.
 
 The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 and C99/C++11 on x64 with GCC on Linux, and runs the CATTELIB, CATRLLIB, CATOOLIB, and CATTRLIB contract tests. It also verifies optional-width text encoding fallbacks and cross-compiles CATTELIB, CATRLLIB, and CATOOLIB for 8-bit AVR targets. Cross-compilation does not establish runtime support on physical hardware.
 
