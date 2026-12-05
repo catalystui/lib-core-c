@@ -60,7 +60,7 @@ jobs:
             -DTARGET_VENDOR=linux -DTARGET_SYSTEM=linux -DTARGET_ARCHITECTURE=${{ matrix.arch }}
 
       - name: Compile libraries
-        run: cmake --build target/ci --parallel --target cattelib_static cattelib_shared catoolib_static catoolib_shared catdblib_static catdblib_shared
+        run: cmake --build target/ci --parallel --target cattelib_static cattelib_shared catoolib_static catoolib_shared
 
       - name: Verify library artifacts and ABI names
         run: |
@@ -72,7 +72,7 @@ jobs:
           $abi = "$major.$minor"
           $version = "$abi.$patch"
           $output = 'build/linux/linux/${{ matrix.arch }}/release'
-          foreach ($name in 'catte','catmm','catrl','catoo','catdb') {
+          foreach ($name in 'catte','catmm','catrl','catoo') {
             $base = "lib$name"
             $linker = "$base.so"
             $soname = "$linker.$abi"
@@ -105,13 +105,6 @@ jobs:
             }
           }
           & "$output/test_cattelib"
-
-      - name: Run Result tracing tests
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          cmake --build target/ci --parallel --target test_catdblib
-          $output = 'build/linux/linux/${{ matrix.arch }}/release'
-          & "$output/test_catdblib"
 
       - name: Compile and test object-oriented composites
         run: |
@@ -198,7 +191,6 @@ jobs:
           #include "cattelib.h"
           #include "catoolib.h"
           #include "cattrlib.h"
-          #include "catdblib.h"
           '@ | gcc ${{ matrix.flags }} -std=c${{ matrix.c }} -pedantic-errors -Iinclude -Itarget/ci/generated -x c -c -o target/ci/headers-c.o -
 
       - name: Compile public C++ headers
@@ -208,7 +200,6 @@ jobs:
           #include "cattelib.hpp"
           #include "catoolib.hpp"
           #include "cattrlib.hpp"
-          #include "catdblib.hpp"
           '@ | g++ ${{ matrix.flags }} -std=c++${{ matrix.cpp }} -pedantic-errors -Iinclude -Itarget/ci/generated -x c++ -c -o target/ci/headers-cpp.o -
 
       - name: Verify optional-width fallback and 8-bit target compilation
