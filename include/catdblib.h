@@ -22,32 +22,23 @@ extern "C" {
  * C API :: RESULT TRACING
  * ------------------------------------------------------------------------------------------------- */
 
-/** Indicates which first-severity records are present. */
-typedef CATALYST_BYTE CATDBLIB_TRACE_FIRST_MASK;
-
-enum {
-    CATDBLIB_TRACE_FIRST_WARNING = 0x01,
-    CATDBLIB_TRACE_FIRST_ERROR   = 0x02,
-    CATDBLIB_TRACE_FIRST_FATAL   = 0x04
-};
-
-/** Stores a bounded sequence of Results and the first Result of each diagnostic severity. */
+/** Stores the most recent Results in a bounded, caller-owned ring buffer. */
 typedef struct CATDBLIB_TRACE {
     CATALYST_RESULT* frames;
     CATALYST_NUINT capacity;
     CATALYST_NUINT count;
     CATALYST_NUINT dropped;
-    CATDBLIB_TRACE_FIRST_MASK first_mask;
-    CATALYST_RESULT first_warning;
-    CATALYST_RESULT first_error;
-    CATALYST_RESULT first_fatal;
+    CATALYST_NUINT start;
 } CATDBLIB_TRACE;
 
-/** Initialize an empty trace using caller-owned frame storage. */
+/** Initialize a writable trace with a separate writable array of at least capacity frames (capacity >= 1). */
 CATDBLIB_API void catdb_trace_init(CATDBLIB_TRACE* trace, CATALYST_RESULT* frames, CATALYST_NUINT capacity);
 
-/** Record a Result, preserving its diagnostic severity independently of frame capacity. */
+/** Store a Result in an initialized trace, reporting a partial warning if the oldest frame was evicted. */
 CATDBLIB_API CATALYST_RESULT catdb_trace_append(CATDBLIB_TRACE* trace, CATALYST_RESULT frame);
+
+/** Read the recorded Result at a logical index less than count in an initialized trace, oldest first. */
+CATDBLIB_API CATALYST_RESULT catdb_trace_get(const CATDBLIB_TRACE* trace, CATALYST_NUINT index);
 
 #ifdef __cplusplus
 }

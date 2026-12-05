@@ -10,14 +10,13 @@
 
 Use a separate trace for each operation chain. Append the [Result bytes](https://catalystui.org/specifications/languages/fdefspec/) in the order you observe them. Frame order is insertion order, not inferred stack order. A trace neither changes the input Results nor captures native call stacks. It performs no allocation, I/O, or synchronization. The caller must synchronize access to a shared trace and keep its frame storage alive and separate from the trace object.
 
-The frame array is an array of the actual C type `CATALYST_RESULT` in both languages. Do not use a C++ `RESULT` array as frame storage. Read the trace fields directly; initialize or reinitialize the trace with [`catdb_trace_init`](#catdb_trace_init) and do not change its fields or frames directly.
+The frame array is an array of the actual C type `CATALYST_RESULT` in both languages. Do not use a C++ `RESULT` array as frame storage. Read frames from oldest to newest using [`catdb_trace_get`](#catdb_trace_get) with indices from zero through `count - 1` when `count` is nonzero. Initialize or reinitialize the trace with [`catdb_trace_init`](#catdb_trace_init) and do not change its fields or frames directly.
 
 ## Summary
 
 - **Macros:** [`CATDBLIB_API`](#catdblib_api)
-- **Types:** [`CATDBLIB_TRACE_FIRST_MASK`](#catdblib_trace_first_mask), [`CATDBLIB_TRACE`](#catdblib_trace)
-- **Constants:** [First-severity flags](#first-severity-flags)
-- **Functions:** [`catdb_trace_init`](#catdb_trace_init), [`catdb_trace_append`](#catdb_trace_append)
+- **Types:** [`CATDBLIB_TRACE`](#catdblib_trace)
+- **Functions:** [`catdb_trace_init`](#catdb_trace_init), [`catdb_trace_append`](#catdb_trace_append), [`catdb_trace_get`](#catdb_trace_get)
 
 ## Macros
 
@@ -27,19 +26,9 @@ Declares the shared-library export or import on Win32. The build sets `CATDBLIB_
 
 ## Types
 
-### CATDBLIB_TRACE_FIRST_MASK
-
-A bitmask indicating which first-severity fields contain an observed Result.
-
-```c
-typedef CATALYST_BYTE CATDBLIB_TRACE_FIRST_MASK;
-```
-
-**C++:** `TRACE_FIRST_MASK`.
-
 ### CATDBLIB_TRACE
 
-A bounded sequence of operation Results with additional storage for the first Result of each diagnostic severity.
+A bounded ring buffer retaining the most recent operation Results.
 
 ```c
 typedef struct CATDBLIB_TRACE {
@@ -47,32 +36,18 @@ typedef struct CATDBLIB_TRACE {
     CATALYST_NUINT capacity;
     CATALYST_NUINT count;
     CATALYST_NUINT dropped;
-    CATDBLIB_TRACE_FIRST_MASK first_mask;
-    CATALYST_RESULT first_warning;
-    CATALYST_RESULT first_error;
-    CATALYST_RESULT first_fatal;
+    CATALYST_NUINT start;
 } CATDBLIB_TRACE;
 ```
 
 **Fields:**
-- `frames`: caller-owned storage; only the first `count` entries belong to the current trace.
-- `capacity`: number of Results the storage can hold.
+- `frames`: caller-owned ring storage. Its physical order may differ from insertion order.
+- `capacity`: number of writable Result slots, at least one.
 - `count`: number of stored Results.
-- `dropped`: number of Results omitted from the array, saturating at `CATALYST_NUINT_MAX`. At the maximum it means at least that many Results were omitted.
-- `first_mask`: flags for the first-severity fields that have been set. A zero mask means no warning, error, or fatal Result has been observed.
-- `first_warning`, `first_error`, `first_fatal`: first observed Result for the respective severity, even if no frame slot was available. Consult `first_mask` before using a field.
+- `dropped`: number of evicted Results, saturating at `CATALYST_NUINT_MAX`. At the maximum it means at least that many Results were evicted.
+- `start`: physical slot of the oldest frame when the trace is nonempty.
 
 **C++:** `TRACE`.
-
-## Constants
-
-### First-severity flags
-
-| C Name | Value | C++ Name |
-| --- | --- | --- |
-| `CATDBLIB_TRACE_FIRST_WARNING` | `0x01` | `TRACE_FIRST_WARNING` |
-| `CATDBLIB_TRACE_FIRST_ERROR` | `0x02` | `TRACE_FIRST_ERROR` |
-| `CATDBLIB_TRACE_FIRST_FATAL` | `0x04` | `TRACE_FIRST_FATAL` |
 
 ## Functions
 
@@ -86,8 +61,8 @@ Initialize an empty trace. This may replace an existing binding. The function do
 
 **Parameters:**\
 `trace`: Writable trace object, separate from the frame array.\
-`frames`: Writable array of at least `capacity` Results, or null if `capacity` is zero.\
-`capacity`: Number of writable Result slots. Zero permits first-severity capture without storing ordered frames.
+`frames`: Non-null writable array of at least `capacity` Results.\
+`capacity`: Number of writable Result slots, at least one.
 
 **C++:** `trace_init`.
 
@@ -97,7 +72,7 @@ Initialize an empty trace. This may replace an existing binding. The function do
 CATALYST_RESULT catdb_trace_append(CATDBLIB_TRACE* trace, CATALYST_RESULT frame);
 ```
 
-Copy all four bytes of `frame` to the next available slot. If the array is full, keep its existing frames and increment the saturated dropped count. In either case, record the input as the first Result of its severity if it is a warning, error, or fatal and that severity has not previously been recorded. The return value reports the append operation, not the input Result.
+Copy all four bytes of `frame` into the trace. When the trace is full, replace the oldest frame and increment the dropped count unless it has saturated. The new frame is stored in either case. The return value reports the append operation, not the input Result.
 
 **Parameters:**\
 `trace`: Writable trace initialized by [`catdb_trace_init`](#catdb_trace_init) whose frame storage remains valid.\
@@ -108,7 +83,21 @@ Copy all four bytes of `frame` to the next available slot. If the array is full,
 
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
-| `0x41010100` | `WARNING_PARTIAL` | Frame omitted because no slot was available | — |
-| `0x00010200` | `SUCCESS` | Frame stored | — |
+| `0x41010100` | `WARNING_PARTIAL` | Frame stored and oldest frame evicted | — |
+| `0x00010200` | `SUCCESS` | Frame stored without eviction | — |
 
 **C++:** `trace_append`.
+
+### catdb_trace_get
+
+```c
+CATALYST_RESULT catdb_trace_get(const CATDBLIB_TRACE* trace, CATALYST_NUINT index);
+```
+
+Return the recorded frame at the logical index, oldest first. All four Result bytes are returned unchanged as data.
+
+**Parameters:**\
+`trace`: Readable trace initialized by [`catdb_trace_init`](#catdb_trace_init) whose frame storage remains valid.\
+`index`: Zero-based logical index less than `trace->count`.
+
+**C++:** `trace_get`.
