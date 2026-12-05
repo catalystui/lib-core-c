@@ -6,6 +6,9 @@
 #include <time.h>
 #include <errno.h>
 #include <sched.h>
+#if TARGET_PLATFORM_LINUX && CATALYST_SUPPORTS_32BIT
+#include <semaphore.h>
+#endif
 
 using namespace catalyst;
 
@@ -77,6 +80,63 @@ CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
     if (!status_code_is_success(release.status)) return RESULT(release.status, 0, 0x03, release.detail);
     return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
 }
+
+/* -------------------------------------------------------------------------------------------------
+ * SEMAPHORE
+ * ------------------------------------------------------------------------------------------------- */
+
+#if TARGET_PLATFORM_LINUX && CATALYST_SUPPORTS_32BIT
+struct CATTRLIB_POSIX_SEMAPHORE {
+    sem_t native;
+    BOOL initialized;
+};
+
+CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, UINT initial_count) {
+    RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_POSIX_SEMAPHORE));
+    if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0, 0x02, allocation.detail);
+    CATTRLIB_POSIX_SEMAPHORE* semaphore = (CATTRLIB_POSIX_SEMAPHORE*) *state;
+    semaphore->initialized = FALSE;
+    if (sem_init(&semaphore->native, 0, (unsigned int) initial_count) != 0) {
+        int error = errno;
+        RESULT released = cattr_posix_release(state);
+        if (!status_code_is_success(released.status)) return RESULT(released.status, 0, 0x04, released.detail);
+        STATUS_CODE status = cattr_posix_status(error);
+        if (error == EINVAL) status = STATUS_CODE_ERROR_INVALID_ARGUMENT;
+        else if (error == ENOSPC) status = STATUS_CODE_ERROR_ALLOCATION_FAILED;
+        else if (error == ENOSYS) status = STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED;
+        return RESULT(status, 0, 0x03, error == EINVAL ? (BYTE) 1 : (BYTE) 0);
+    }
+    semaphore->initialized = TRUE;
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x05, 0);
+}
+
+CATALYST_RESULT cattr_platform_semaphore_wait(POINTERW state) {
+    sem_t* native = &((CATTRLIB_POSIX_SEMAPHORE*) state)->native;
+    if (sem_wait(native) != 0) return RESULT(cattr_posix_status(errno), 0, 0x01, 0);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+}
+
+CATALYST_RESULT cattr_platform_semaphore_post(POINTERW state) {
+    sem_t* native = &((CATTRLIB_POSIX_SEMAPHORE*) state)->native;
+    if (sem_post(native) != 0) {
+        int error = errno;
+        if (error == EOVERFLOW) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0, 0x02, 0);
+        return RESULT(cattr_posix_status(error), 0, 0x01, 0);
+    }
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x03, 0);
+}
+
+CATALYST_RESULT cattr_platform_semaphore_free(POINTERW* state) {
+    CATTRLIB_POSIX_SEMAPHORE* semaphore = (CATTRLIB_POSIX_SEMAPHORE*) *state;
+    if (semaphore->initialized) {
+        if (sem_destroy(&semaphore->native) != 0) return RESULT(cattr_posix_status(errno), 0, 0x02, 0);
+        semaphore->initialized = FALSE;
+    }
+    RESULT released = cattr_posix_release(state);
+    if (!status_code_is_success(released.status)) return RESULT(released.status, 0, 0x03, released.detail);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+}
+#endif
 
 /* -------------------------------------------------------------------------------------------------
  * PROCESS IDENTITY
@@ -191,7 +251,6 @@ CATALYST_RESULT cattr_platform_thread_free(POINTERW* state) {
  * ------------------------------------------------------------------------------------------------- */
 
 struct CATTRLIB_POSIX_MONITOR {
-    CATTRLIB_DISPATCHER_STATE common;
     pthread_mutex_t mutex;
     pthread_cond_t condition;
     #if TARGET_PLATFORM_LINUX
@@ -202,10 +261,23 @@ struct CATTRLIB_POSIX_MONITOR {
     BOOL condition_initialized;
 };
 
-CATALYST_RESULT cattr_platform_monitor_create(POINTERW* state) {
-    RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_POSIX_MONITOR));
+struct CATTRLIB_POSIX_DISPATCHER {
+    CATTRLIB_DISPATCHER_STATE common;
+    CATTRLIB_POSIX_MONITOR monitor;
+};
+
+CATALYST_RESULT cattr_platform_monitor_create(POINTERW* state, CATALYST_BOOL for_dispatcher) {
+    const NUINT extent = for_dispatcher ? (NUINT) sizeof(CATTRLIB_POSIX_DISPATCHER) : (NUINT) sizeof(CATTRLIB_POSIX_MONITOR);
+    RESULT allocation = catmm_heap_alloc(state, extent);
     if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0x07, 0x01, allocation.detail);
-    CATTRLIB_POSIX_MONITOR* monitor = (CATTRLIB_POSIX_MONITOR*) *state;
+    CATTRLIB_POSIX_MONITOR* monitor;
+    if (for_dispatcher) {
+        CATTRLIB_POSIX_DISPATCHER* dispatcher = (CATTRLIB_POSIX_DISPATCHER*) *state;
+        monitor = &dispatcher->monitor;
+        dispatcher->common.monitor = monitor;
+    } else {
+        monitor = (CATTRLIB_POSIX_MONITOR*) *state;
+    }
     monitor->mutex_initialized = FALSE;
     monitor->condition_initialized = FALSE;
     #if TARGET_PLATFORM_LINUX
@@ -317,8 +389,8 @@ CATALYST_RESULT cattr_platform_monitor_wait(POINTERW state, NUINT timeout, CATAL
     }
 }
 
-CATALYST_RESULT cattr_platform_monitor_free(POINTERW* state) {
-    CATTRLIB_POSIX_MONITOR* monitor = (CATTRLIB_POSIX_MONITOR*) *state;
+CATALYST_RESULT cattr_platform_monitor_free(POINTERW* state, POINTERW native) {
+    CATTRLIB_POSIX_MONITOR* monitor = (CATTRLIB_POSIX_MONITOR*) native;
     if (monitor->condition_initialized) {
         int error = pthread_cond_destroy(&monitor->condition);
         if (error != 0) return RESULT(cattr_posix_status(error), 0x09, 0x01, 0);

@@ -56,6 +56,41 @@ CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
 }
 
 /* -------------------------------------------------------------------------------------------------
+ * SEMAPHORE
+ * ------------------------------------------------------------------------------------------------- */
+
+#if CATALYST_SUPPORTS_32BIT
+CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, UINT initial_count) {
+    HANDLE handle = CreateSemaphoreW(0, (LONG) initial_count, (LONG) CATALYST_INT_MAX, 0);
+    if (handle == 0) return RESULT(cattr_win32_status(GetLastError()), 0, 0x03, 0);
+    *state = (POINTERW) handle;
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x05, 0);
+}
+
+CATALYST_RESULT cattr_platform_semaphore_wait(POINTERW state) {
+    DWORD waited = WaitForSingleObject((HANDLE) state, INFINITE);
+    if (waited == WAIT_FAILED) return RESULT(cattr_win32_status(GetLastError()), 0, 0x01, 0);
+    if (waited != WAIT_OBJECT_0) return RESULT(STATUS_CODE_ERROR_INVALID_STATE, 0, 0x03, 0);
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x02, 0);
+}
+
+CATALYST_RESULT cattr_platform_semaphore_post(POINTERW state) {
+    if (ReleaseSemaphore((HANDLE) state, 1, 0) == 0) {
+        DWORD error = GetLastError();
+        if (error == ERROR_TOO_MANY_POSTS) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0, 0x02, 0);
+        return RESULT(cattr_win32_status(error), 0, 0x01, 0);
+    }
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x03, 0);
+}
+
+CATALYST_RESULT cattr_platform_semaphore_free(POINTERW* state) {
+    if (CloseHandle((HANDLE) *state) == 0) return RESULT(cattr_win32_status(GetLastError()), 0, 0x02, 0);
+    *state = 0;
+    return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
+}
+#endif
+
+/* -------------------------------------------------------------------------------------------------
  * PROCESS IDENTITY
  * ------------------------------------------------------------------------------------------------- */
 
@@ -176,15 +211,27 @@ CATALYST_RESULT cattr_platform_thread_free(POINTERW* state) {
  * ------------------------------------------------------------------------------------------------- */
 
 struct CATTRLIB_WIN32_MONITOR {
-    CATTRLIB_DISPATCHER_STATE common;
     SRWLOCK lock;
     CONDITION_VARIABLE condition;
 };
 
-CATALYST_RESULT cattr_platform_monitor_create(POINTERW* state) {
-    RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_WIN32_MONITOR));
+struct CATTRLIB_WIN32_DISPATCHER {
+    CATTRLIB_DISPATCHER_STATE common;
+    CATTRLIB_WIN32_MONITOR monitor;
+};
+
+CATALYST_RESULT cattr_platform_monitor_create(POINTERW* state, CATALYST_BOOL for_dispatcher) {
+    const NUINT extent = for_dispatcher ? (NUINT) sizeof(CATTRLIB_WIN32_DISPATCHER) : (NUINT) sizeof(CATTRLIB_WIN32_MONITOR);
+    RESULT allocation = catmm_heap_alloc(state, extent);
     if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0x07, 0x01, allocation.detail);
-    CATTRLIB_WIN32_MONITOR* monitor = (CATTRLIB_WIN32_MONITOR*) *state;
+    CATTRLIB_WIN32_MONITOR* monitor;
+    if (for_dispatcher) {
+        CATTRLIB_WIN32_DISPATCHER* dispatcher = (CATTRLIB_WIN32_DISPATCHER*) *state;
+        monitor = &dispatcher->monitor;
+        dispatcher->common.monitor = monitor;
+    } else {
+        monitor = (CATTRLIB_WIN32_MONITOR*) *state;
+    }
     InitializeSRWLock(&monitor->lock);
     InitializeConditionVariable(&monitor->condition);
     return RESULT(STATUS_CODE_SUCCESS, 0x07, 0x02, 0);
@@ -227,7 +274,7 @@ CATALYST_RESULT cattr_platform_monitor_wait(POINTERW state, NUINT timeout, CATAL
     }
 }
 
-CATALYST_RESULT cattr_platform_monitor_free(POINTERW* state) {
+CATALYST_RESULT cattr_platform_monitor_free(POINTERW* state, POINTERW) {
     RESULT release = cattr_win32_release(state);
     return RESULT(release.status, 0x09, 0x01, release.detail);
 }

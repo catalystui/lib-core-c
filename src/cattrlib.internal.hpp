@@ -40,6 +40,14 @@ CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_lock(CATMMLIB_POINTERW sta
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_unlock(CATMMLIB_POINTERW state);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_free(CATMMLIB_POINTERW* state);
 
+#if CATALYST_SUPPORTS_32BIT
+/* Wait and post borrow live state; failed creation or release permits cleanup only. */
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_create(CATMMLIB_POINTERW* state, CATALYST_UINT initial_count);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_wait(CATMMLIB_POINTERW state);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_post(CATMMLIB_POINTERW state);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_free(CATMMLIB_POINTERW* state);
+#endif
+
 /* Monitor operations require initialized native state. Unlock, notify and
  * wait require ownership; wait returns locked even on failure.
  * Shared code checks the initial predicate under lock. Enter backend wait
@@ -49,9 +57,10 @@ CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_free(CATMMLIB_POINTERW* st
  * One monotonic deadline follows the initial predicate; zero polls and
  * NUINT_MAX waits indefinitely. Notify wakes all waiters.
  * Free requires quiescence; partial creation remains freeable. */
-/* A native monitor allocation begins with the portable dispatcher state.
- * Creation may leave partially initialized native storage on failure. */
+/* Dispatcher creation stores the native monitor within the same allocation.
+ * Its first member remains the portable state. Standalone monitors do not allocate dispatcher state. */
 struct CATTRLIB_DISPATCHER_STATE {
+    CATMMLIB_POINTERW monitor;
     CATRLLIB_POOL pool;
     CATRLLIB_QUEUE order;
     CATALYST_NUINT waiters;
@@ -59,12 +68,12 @@ struct CATTRLIB_DISPATCHER_STATE {
     CATALYST_BOOL polling;
 };
 
-CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_monitor_create(CATMMLIB_POINTERW* state);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_monitor_create(CATMMLIB_POINTERW* state, CATALYST_BOOL for_dispatcher);
 CATTRLIB_PRIVATE void cattr_platform_monitor_lock(CATMMLIB_POINTERW state);
 CATTRLIB_PRIVATE void cattr_platform_monitor_unlock(CATMMLIB_POINTERW state);
 CATTRLIB_PRIVATE void cattr_platform_monitor_notify(CATMMLIB_POINTERW state);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_monitor_wait(CATMMLIB_POINTERW state, CATALYST_NUINT timeout, CATALYST_BOOL (*ready)(CATMMLIB_POINTERW), CATMMLIB_POINTERW arguments);
-CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_monitor_free(CATMMLIB_POINTERW* state);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_monitor_free(CATMMLIB_POINTERW* allocation, CATMMLIB_POINTERW monitor);
 /* Give a running callback an opportunity to complete after wait failure. */
 CATTRLIB_PRIVATE void cattr_platform_yield();
 

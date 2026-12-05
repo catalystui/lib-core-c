@@ -1,6 +1,6 @@
 # CATTRLIB
 
-Provides Event, Process, Thread, Mutex and Dispatcher operations for notification, execution, synchronization and work selection.
+Provides Event, Process, Thread, Mutex, Semaphore, Monitor and Dispatcher operations for notification, execution, synchronization and work selection.
 
 **C Header:** `cattrlib.h`  
 **C++ Header:** `cattrlib.hpp`  
@@ -53,6 +53,8 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [CATTRLIB_PROCESS](#cattrlib_process) | Bounded flow of execution. |
 | [CATTRLIB_THREAD](#cattrlib_thread) | Path of execution within a process. |
 | [CATTRLIB_MUTEX](#cattrlib_mutex) | Exclusive, non-recursive lock. |
+| [CATTRLIB_SEMAPHORE](#cattrlib_semaphore) | Unnamed process-local permit counter. |
+| [CATTRLIB_MONITOR](#cattrlib_monitor) | Exclusive lock with a condition for coordinating waiters. |
 | [CATTRLIB_DISPATCHER](#cattrlib_dispatcher) | Mechanism selecting work for a thread. |
 
 ### Functions
@@ -94,6 +96,26 @@ For Core-wide requirements, see [Assumptions](../../assumptions/index.md).
 | [cattr_mutex_lock](#cattr_mutex_lock) | Acquire exclusive ownership. |
 | [cattr_mutex_unlock](#cattr_mutex_unlock) | Release ownership. |
 | [cattr_mutex_free](#cattr_mutex_free) | Release quiescent mutex storage. |
+
+#### Semaphore
+
+| Function | Behavior |
+| --- | --- |
+| [cattr_semaphore_create](#cattr_semaphore_create) | Establish an unnamed semaphore. |
+| [cattr_semaphore_wait](#cattr_semaphore_wait) | Acquire one permit, blocking if necessary. |
+| [cattr_semaphore_post](#cattr_semaphore_post) | Add one permit. |
+| [cattr_semaphore_free](#cattr_semaphore_free) | Release quiescent semaphore storage. |
+
+#### Monitor
+
+| Function | Behavior |
+| --- | --- |
+| [cattr_monitor_create](#cattr_monitor_create) | Establish an unlocked monitor. |
+| [cattr_monitor_lock](#cattr_monitor_lock) | Acquire exclusive ownership. |
+| [cattr_monitor_unlock](#cattr_monitor_unlock) | Release ownership. |
+| [cattr_monitor_wait](#cattr_monitor_wait) | Wait for a protected predicate. |
+| [cattr_monitor_notify_all](#cattr_monitor_notify_all) | Wake current waiters so they can recheck. |
+| [cattr_monitor_free](#cattr_monitor_free) | Release quiescent monitor storage. |
 
 #### Dispatcher
 
@@ -213,6 +235,40 @@ typedef struct CATTRLIB_MUTEX {
 - `state`: Owned native state, or null when empty.
 
 **C++ equivalent:** `catalyst::MUTEX`.
+
+### CATTRLIB_SEMAPHORE
+
+An unnamed process-local permit counter. Do not copy a live record or access its state directly.
+
+<span data-heading-badge="CATALYST_SUPPORTS_32BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_32BIT to be 1"></span>
+
+```c
+typedef struct CATTRLIB_SEMAPHORE {
+    CATMMLIB_POINTERW state;
+} CATTRLIB_SEMAPHORE;
+```
+
+**Fields:**
+
+- `state`: Owned platform state, or null when empty.
+
+**C++ equivalent:** `catalyst::SEMAPHORE`.
+
+### CATTRLIB_MONITOR
+
+An exclusive, non-recursive process-local lock and a condition associated with that lock. A notification does not persist; persist the condition in protected state. Do not copy a live record or change its state directly.
+
+```c
+typedef struct CATTRLIB_MONITOR {
+    CATMMLIB_POINTERW state;
+} CATTRLIB_MONITOR;
+```
+
+**Fields:**
+
+- `state`: Owned native state, or null when empty.
+
+**C++ equivalent:** `catalyst::MONITOR`.
 
 ### CATTRLIB_DISPATCHER
 
@@ -628,9 +684,15 @@ Establish a new unlocked mutex. Failure leaves null state unless native initiali
 
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
-| `0xSS1301DD` | Preserved allocation failure | Allocate native storage | Preserved allocation detail |
-| `0xSS130200` | Mapped POSIX error | Initialize pthread mutex | — |
-| `0xSS1303DD` | Preserved cleanup failure | Release storage after failed initialization | Preserved cleanup detail |
+| `0x84130100` | `ERROR_ACCESS_DENIED`: Mach allocation denied (macOS) | Allocate native storage | — |
+| `0x86130100` | `ERROR_SYSTEM_NOT_SUPPORTED`: backing page size unavailable or unrepresentable (macOS) | Allocate native storage | — |
+| `0x90130100` | `ERROR_BUFFER_OVERFLOW`: backing extent unrepresentable | Allocate native storage | — |
+| `0x91130100` | `ERROR_ALLOCATION_FAILED`: backing allocation failed | Allocate native storage | — |
+| `0x82130200` | `ERROR_INVALID_STATE`: native initialization rejected its state or attributes (`EINVAL`) | Initialize pthread mutex | — |
+| `0x84130200` | `ERROR_ACCESS_DENIED`: native initialization denied (`EPERM`) | Initialize pthread mutex | — |
+| `0x91130200` | `ERROR_ALLOCATION_FAILED`: native resources exhausted (`EAGAIN` or `ENOMEM`) | Initialize pthread mutex | — |
+| `0x82130300` | `ERROR_INVALID_STATE`: native storage cleanup failed | Release storage after failed initialization | — |
+| `0x84130300` | `ERROR_ACCESS_DENIED`: Mach storage cleanup denied (macOS) | Release storage after failed initialization | — |
 | `0x00130400` | `SUCCESS` | Establish unlocked native state | — |
 
 #### cattr_mutex_lock
@@ -653,7 +715,7 @@ Acquire the mutex, blocking until available. Success makes the calling thread it
 
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
-| `0xSS140100` | Mapped POSIX error | Acquire native mutex | — |
+| `0x82140100` | `ERROR_INVALID_STATE`: native acquisition diagnosed invalid state (`EINVAL`) or deadlock (`EDEADLK`) | Acquire pthread mutex | — |
 | `0x00140200` | `SUCCESS` | Acquire exclusive ownership | — |
 
 #### cattr_mutex_unlock
@@ -676,7 +738,8 @@ Release ownership so another thread can acquire the mutex. Ownership is not tran
 
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
-| `0xSS150100` | Mapped POSIX error | Release native mutex | — |
+| `0x82150100` | `ERROR_INVALID_STATE`: native release diagnosed invalid state (`EINVAL`) | Release pthread mutex | — |
+| `0x84150100` | `ERROR_ACCESS_DENIED`: native release diagnosed that the caller does not own the mutex (`EPERM`) | Release pthread mutex | — |
 | `0x00150200` | `SUCCESS` | Release exclusive ownership | — |
 
 #### cattr_mutex_free
@@ -700,11 +763,288 @@ Release the resources of an unlocked mutex. All users, including blocked acquire
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
 | `0x01160100` | `SUCCESS_NOOP` | Keep empty record | — |
-| `0xSS160200` | Mapped POSIX error | Destroy pthread mutex | — |
-| `0xSS1603DD` | Preserved release failure | Free native storage | Preserved release detail |
+| `0x82160200` | `ERROR_INVALID_STATE`: native destruction diagnosed invalid or busy state (`EINVAL` or `EBUSY`) | Destroy pthread mutex | — |
+| `0x82160300` | `ERROR_INVALID_STATE`: backing release or pending cleanup failed | Free native storage | — |
+| `0x84160300` | `ERROR_ACCESS_DENIED`: Mach backing release or pending cleanup denied (macOS) | Free native storage | — |
 | `0x00160400` | `SUCCESS` | Clear ownership | — |
 
-On Linux and macOS the mutex uses the same pthread API as CATTRLIB's internal synchronization. On Windows it uses an exclusive SRW lock. Native types are not part of the public ABI.
+On Linux and macOS the mutex uses the same pthread API as CATTRLIB's internal synchronization. On Windows it uses an exclusive SRW lock. Native types are not part of the public ABI. Native diagnostics do not replace caller preconditions: the pthread backend is not required to diagnose misuse, and Windows acquisition and release do not report native errors.
+
+### Semaphore
+
+Linux uses unnamed POSIX semaphores; Windows uses unnamed Win32 semaphores. macOS keeps a Catalyst count under a Core monitor and sleeps on its native condition variable when the count is zero. Callers use the same lifecycle and permit operations on all three.
+
+#### cattr_semaphore_create
+
+```c
+CATALYST_RESULT cattr_semaphore_create(CATTRLIB_SEMAPHORE* semaphore, CATALYST_UINT initial_count);
+```
+
+Establish a semaphore with `initial_count` available permits. If creation fails, the record is empty or retains state for `cattr_semaphore_free` only.
+
+**Parameters:**
+
+- `semaphore`: Writable unused record with no owned state.
+- `initial_count`: Number of initial permits. Zero is valid. At most `CATALYST_INT_MAX`, and subject to a lower native limit if applicable.
+
+**C++ equivalent:** `catalyst::semaphore_create`.
+
+**Context:** `0x17`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x81170101` | `ERROR_INVALID_ARGUMENT`: count exceeds the portable limit | Validate initial permit count | Argument index: `initial_count` |
+| `0x84170200` | `ERROR_ACCESS_DENIED`: heap allocation was denied on macOS | Allocate platform state | — |
+| `0x86170200` | `ERROR_SYSTEM_NOT_SUPPORTED`: native page configuration is unavailable on macOS | Allocate platform state | — |
+| `0x90170200` | `ERROR_BUFFER_OVERFLOW`: native storage extent cannot be represented | Allocate platform state | — |
+| `0x91170200` | `ERROR_ALLOCATION_FAILED`: heap allocation failed | Allocate platform state | — |
+| `0x81170301` | `ERROR_INVALID_ARGUMENT`: count exceeds the Linux native limit | Initialize semaphore | Argument index: `initial_count` |
+| `0x82170300` | `ERROR_INVALID_STATE`: native state or operation failed | Initialize native semaphore or Core monitor | — |
+| `0x84170300` | `ERROR_ACCESS_DENIED`: native operation was denied | Initialize native semaphore or Core monitor | — |
+| `0x86170300` | `ERROR_SYSTEM_NOT_SUPPORTED`: native operation is unsupported | Initialize native semaphore or Core monitor | — |
+| `0x87170300` | `ERROR_TIMEOUT`: native operation reported timeout | Initialize native semaphore or Core monitor | — |
+| `0x89170300` | `ERROR_INTERRUPTED`: native operation was interrupted | Initialize native semaphore or Core monitor | — |
+| `0x91170300` | `ERROR_ALLOCATION_FAILED`: native resources were unavailable | Initialize native semaphore or Core monitor | — |
+| `0x90170300` | `ERROR_BUFFER_OVERFLOW`: Core monitor allocation extent is unrepresentable | Initialize Core monitor on macOS | — |
+| `0x82170400` | `ERROR_INVALID_STATE`: temporary backing storage could not be released | Clean up failed Linux initialization | — |
+| `0x00170500` | `SUCCESS` | Establish permit count | — |
+
+#### cattr_semaphore_wait
+
+```c
+CATALYST_RESULT cattr_semaphore_wait(CATTRLIB_SEMAPHORE* semaphore);
+```
+
+Consume one permit, blocking without a deadline while none is available. A failed call does not consume a permit. The caller can retry an interrupted wait.
+
+**Parameters:**
+
+- `semaphore`: Live semaphore.
+
+**C++ equivalent:** `catalyst::semaphore_wait`.
+
+**Context:** `0x18`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x82180100` | `ERROR_INVALID_STATE`: native state or operation failed | Wait for a permit | — |
+| `0x84180100` | `ERROR_ACCESS_DENIED`: native operation was denied | Wait for a permit | — |
+| `0x86180100` | `ERROR_SYSTEM_NOT_SUPPORTED`: native operation is unsupported | Wait for a permit | — |
+| `0x87180100` | `ERROR_TIMEOUT`: native operation reported timeout | Wait for a permit | — |
+| `0x89180100` | `ERROR_INTERRUPTED`: native operation was interrupted | Wait for a permit | — |
+| `0x91180100` | `ERROR_ALLOCATION_FAILED`: native resources were unavailable | Wait for a permit | — |
+| `0x00180200` | `SUCCESS` | Consume one permit | — |
+| `0x82180300` | `ERROR_INVALID_STATE`: unexpected wait outcome | Validate Windows wait outcome | — |
+
+#### cattr_semaphore_post
+
+```c
+CATALYST_RESULT cattr_semaphore_post(CATTRLIB_SEMAPHORE* semaphore);
+```
+
+Add one permit. A waiting thread may consume it. If the count is at its maximum, fail without changing the count. The caller need not have acquired a permit.
+
+**Parameters:**
+
+- `semaphore`: Live semaphore.
+
+**C++ equivalent:** `catalyst::semaphore_post`.
+
+**Context:** `0x19`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x82190100` | `ERROR_INVALID_STATE`: native state or operation failed | Post to the native semaphore | — |
+| `0x84190100` | `ERROR_ACCESS_DENIED`: native operation was denied | Post to the native semaphore | — |
+| `0x86190100` | `ERROR_SYSTEM_NOT_SUPPORTED`: native operation is unsupported | Post to the native semaphore | — |
+| `0x87190100` | `ERROR_TIMEOUT`: native operation reported timeout | Post to the native semaphore | — |
+| `0x89190100` | `ERROR_INTERRUPTED`: native operation was interrupted | Post to the native semaphore | — |
+| `0x91190100` | `ERROR_ALLOCATION_FAILED`: native resources were unavailable | Post to the native semaphore | — |
+| `0x90190200` | `ERROR_BUFFER_OVERFLOW`: permit count would exceed its maximum | Reject excess permit | — |
+| `0x00190300` | `SUCCESS` | Post one permit | — |
+
+#### cattr_semaphore_free
+
+```c
+CATALYST_RESULT cattr_semaphore_free(CATTRLIB_SEMAPHORE* semaphore);
+```
+
+Release remaining resources at any permit count after all users, including blocked callers, finish. Success clears the record. Failure retains remaining resources for a free retry only.
+
+**Parameters:**
+
+- `semaphore`: Quiescent live, empty or cleanup-only semaphore.
+
+**C++ equivalent:** `catalyst::semaphore_free`.
+
+**Context:** `0x1A`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x011A0100` | `SUCCESS_NOOP` | Keep empty record | — |
+| `0x821A0200` | `ERROR_INVALID_STATE`: native state or operation failed | Release native semaphore or Core monitor | — |
+| `0x841A0200` | `ERROR_ACCESS_DENIED`: native operation was denied | Release native semaphore or Core monitor | — |
+| `0x861A0200` | `ERROR_SYSTEM_NOT_SUPPORTED`: native operation is unsupported | Release native semaphore or Core monitor | — |
+| `0x871A0200` | `ERROR_TIMEOUT`: native operation reported timeout | Release native semaphore or Core monitor | — |
+| `0x891A0200` | `ERROR_INTERRUPTED`: native operation was interrupted | Release native semaphore or Core monitor | — |
+| `0x911A0200` | `ERROR_ALLOCATION_FAILED`: native resources were unavailable | Release native semaphore or Core monitor | — |
+| `0x821A0300` | `ERROR_INVALID_STATE`: backing release failed | Release platform state | — |
+| `0x841A0300` | `ERROR_ACCESS_DENIED`: backing release was denied on macOS | Release platform state | — |
+| `0x001A0400` | `SUCCESS` | Clear owned state | — |
+
+### Monitor
+
+#### cattr_monitor_create
+
+```c
+CATALYST_RESULT cattr_monitor_create(CATTRLIB_MONITOR* monitor);
+```
+
+Establish a live unlocked monitor. On failure, null state owns nothing; nonnull state permits only free.
+
+**Parameters:**
+
+- `monitor`: Writable unused record.
+
+**C++ equivalent:** `catalyst::monitor_create`.
+
+**Context:** `0x1B`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0xSS1B01DD` | Preserved allocation failure | Allocate native state | Preserved allocation detail |
+| `0x911B0200` | Allocation failed | Initialize POSIX mutex | — |
+| `0x841B0200` | Access denied | Initialize POSIX mutex | — |
+| `0x821B0200` | Invalid state | Initialize POSIX mutex | — |
+| `0x911B0300` | Allocation failed | Initialize POSIX condition attributes | — |
+| `0x821B0300` | Invalid state | Initialize POSIX condition attributes | — |
+| `0x861B0400` | System not supported | Select monotonic condition clock | — |
+| `0x821B0400` | Invalid state | Select monotonic condition clock | — |
+| `0x911B0500` | Allocation failed | Initialize POSIX condition | — |
+| `0x821B0500` | Invalid state | Initialize POSIX condition | — |
+| `0x821B0600` | Invalid state | Destroy POSIX condition attributes | — |
+| `0x001B0800` | Success | Publish unlocked monitor | — |
+
+#### cattr_monitor_lock
+
+```c
+void cattr_monitor_lock(CATTRLIB_MONITOR* monitor);
+```
+
+Acquire exclusive ownership, blocking if necessary. Do not attempt recursive acquisition.
+
+**Parameters:**
+
+- `monitor`: Live monitor not already owned by the calling thread.
+
+**C++ equivalent:** `catalyst::monitor_lock`.
+
+#### cattr_monitor_unlock
+
+```c
+void cattr_monitor_unlock(CATTRLIB_MONITOR* monitor);
+```
+
+Release exclusive ownership.
+
+**Parameters:**
+
+- `monitor`: Live monitor owned by the calling thread.
+
+**C++ equivalent:** `catalyst::monitor_unlock`.
+
+#### cattr_monitor_wait
+
+```c
+CATALYST_RESULT cattr_monitor_wait(CATTRLIB_MONITOR* monitor, CATALYST_NUINT timeout, CATALYST_BOOL (*ready)(CATMMLIB_POINTERW), CATMMLIB_POINTERW arguments);
+```
+
+Evaluate readiness under exclusive ownership. When false and the timeout is nonzero, release ownership atomically with sleeping, reacquire it on wakeup, and recheck readiness under lock. A finite wait uses one monotonic time budget, starting after the initial check. All supported returns retain ownership.
+
+**Parameters:**
+
+- `monitor`: Live monitor owned by the calling thread.
+- `timeout`: Milliseconds; zero checks without sleeping and `CATALYST_NUINT_MAX` waits indefinitely.
+- `ready`: Predicate that returns normally without reentering the monitor or waiting for its progress.
+- `arguments`: Borrowed context valid until return.
+
+**C++ equivalent:** `catalyst::monitor_wait`.
+
+**Context:** `0x1C`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x001C0100` | Success | Predicate already satisfied | — |
+| `0x871C0200` | Timeout | Nonblocking predicate check not satisfied | — |
+| `0x821C0300` | Invalid state | Read initial POSIX monotonic clock | — |
+| `0x821C0400` | Invalid state | Read current POSIX monotonic clock | — |
+| `0x871C0500` | Timeout | POSIX wait budget exhausted | — |
+| `0x901C0600` | Buffer overflow | POSIX absolute deadline not representable | — |
+| `0x901C0700` | Buffer overflow | POSIX absolute deadline carry not representable | — |
+| `0x821C0800` | Invalid state | Native POSIX condition wait failed | — |
+| `0x841C0800` | Access denied | Native POSIX condition wait denied | — |
+| `0x891C0800` | Interrupted | Native POSIX condition wait interrupted | — |
+| `0x001C0900` | Success | Predicate satisfied after a POSIX wakeup | — |
+| `0x871C0B00` | Timeout | Windows wait budget exhausted | — |
+| `0x821C0C00` | Invalid state | Native Windows condition wait failed | — |
+| `0x841C0C00` | Access denied | Native Windows condition wait denied | — |
+| `0x861C0C00` | System not supported | Native Windows condition wait unsupported | — |
+| `0x891C0C00` | Interrupted | Native Windows condition wait interrupted | — |
+| `0x911C0C00` | Allocation failed | Native Windows condition resources unavailable | — |
+| `0x001C0D00` | Success | Predicate satisfied after a Windows wakeup | — |
+
+#### cattr_monitor_notify_all
+
+```c
+void cattr_monitor_notify_all(CATTRLIB_MONITOR* monitor);
+```
+
+Wake current waiters to recheck protected state after the calling thread releases ownership. The notification alone does not make a predicate true or affect later waiters.
+
+**Parameters:**
+
+- `monitor`: Live monitor owned by the calling thread.
+
+**C++ equivalent:** `catalyst::monitor_notify_all`.
+
+#### cattr_monitor_free
+
+```c
+CATALYST_RESULT cattr_monitor_free(CATTRLIB_MONITOR* monitor);
+```
+
+Release native resources. Failure permits retry only. Success clears the record.
+
+**Parameters:**
+
+- `monitor`: Unlocked, quiescent monitor, or empty/cleanup-only record. There must be no owners, waiters, or future users.
+
+**C++ equivalent:** `catalyst::monitor_free`.
+
+**Context:** `0x1D`
+
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x821D0100` | Invalid state | Destroy POSIX condition | — |
+| `0x821D0200` | Invalid state | Destroy POSIX condition attributes | — |
+| `0x821D0300` | Invalid state | Destroy POSIX mutex | — |
+| `0xSS1D04DD` | Preserved release failure | Free native storage | Preserved release detail |
+| `0x011D0500` | Success without change | Keep empty record | — |
+| `0x001D0600` | Success | Clear native ownership | — |
 
 ### Dispatcher
 
