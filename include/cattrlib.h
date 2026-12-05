@@ -75,12 +75,10 @@ typedef struct CATTRLIB_MUTEX {
     CATMMLIB_POINTERW state;
 } CATTRLIB_MUTEX;
 
-#if CATALYST_SUPPORTS_32BIT
 /** An unnamed process-local semaphore owning its native permit counter. */
 typedef struct CATTRLIB_SEMAPHORE {
     CATMMLIB_POINTERW state;
 } CATTRLIB_SEMAPHORE;
-#endif
 
 /** Exclusive lock with a condition for coordinating waiters. Owns its native state. */
 typedef struct CATTRLIB_MONITOR {
@@ -187,9 +185,8 @@ CATTRLIB_API CATALYST_RESULT cattr_mutex_free(CATTRLIB_MUTEX* mutex);
  * C API :: SEMAPHORE OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-#if CATALYST_SUPPORTS_32BIT
 /** Establish an unnamed semaphore in unused storage with the requested permit count. */
-CATTRLIB_API CATALYST_RESULT cattr_semaphore_create(CATTRLIB_SEMAPHORE* semaphore, CATALYST_UINT initial_count);
+CATTRLIB_API CATALYST_RESULT cattr_semaphore_create(CATTRLIB_SEMAPHORE* semaphore, CATALYST_NUINT initial_count);
 
 /** Consume one permit, blocking at zero until one is available or the native wait fails. */
 CATTRLIB_API CATALYST_RESULT cattr_semaphore_wait(CATTRLIB_SEMAPHORE* semaphore);
@@ -199,7 +196,6 @@ CATTRLIB_API CATALYST_RESULT cattr_semaphore_post(CATTRLIB_SEMAPHORE* semaphore)
 
 /** Release semaphore resources after all users finish; failed release permits only retry. */
 CATTRLIB_API CATALYST_RESULT cattr_semaphore_free(CATTRLIB_SEMAPHORE* semaphore);
-#endif
 
 /* -------------------------------------------------------------------------------------------------
  * C API :: MONITOR OPERATIONS

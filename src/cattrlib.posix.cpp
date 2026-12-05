@@ -6,7 +6,7 @@
 #include <time.h>
 #include <errno.h>
 #include <sched.h>
-#if TARGET_PLATFORM_LINUX && CATALYST_SUPPORTS_32BIT
+#if TARGET_PLATFORM_LINUX
 #include <semaphore.h>
 #endif
 
@@ -85,18 +85,20 @@ CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
  * SEMAPHORE
  * ------------------------------------------------------------------------------------------------- */
 
-#if TARGET_PLATFORM_LINUX && CATALYST_SUPPORTS_32BIT
+#if TARGET_PLATFORM_LINUX
 struct CATTRLIB_POSIX_SEMAPHORE {
     sem_t native;
     BOOL initialized;
 };
 
-CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, UINT initial_count) {
+CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, NUINT initial_count) {
+    unsigned int nativeCount = (unsigned int) initial_count;
+    if ((NUINT) nativeCount != initial_count) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0, 0x06, 1);
     RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_POSIX_SEMAPHORE));
     if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0, 0x02, allocation.detail);
     CATTRLIB_POSIX_SEMAPHORE* semaphore = (CATTRLIB_POSIX_SEMAPHORE*) *state;
     semaphore->initialized = FALSE;
-    if (sem_init(&semaphore->native, 0, (unsigned int) initial_count) != 0) {
+    if (sem_init(&semaphore->native, 0, nativeCount) != 0) {
         int error = errno;
         RESULT released = cattr_posix_release(state);
         if (!status_code_is_success(released.status)) return RESULT(released.status, 0, 0x04, released.detail);

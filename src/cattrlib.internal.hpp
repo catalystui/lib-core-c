@@ -40,13 +40,14 @@ CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_lock(CATMMLIB_POINTERW sta
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_unlock(CATMMLIB_POINTERW state);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_mutex_free(CATMMLIB_POINTERW* state);
 
-#if CATALYST_SUPPORTS_32BIT
+/* 2^31 - 1, reduced to the maximum representable count on narrower pointers. */
+#define CATTRLIB_SEMAPHORE_LIMIT ((CATALYST_NUINT) 0x7FFFFFFF)
+
 /* Wait and post borrow live state; failed creation or release permits cleanup only. */
-CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_create(CATMMLIB_POINTERW* state, CATALYST_UINT initial_count);
+CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_create(CATMMLIB_POINTERW* state, CATALYST_NUINT initial_count);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_wait(CATMMLIB_POINTERW state);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_post(CATMMLIB_POINTERW state);
 CATTRLIB_PRIVATE CATALYST_RESULT cattr_platform_semaphore_free(CATMMLIB_POINTERW* state);
-#endif
 
 /* Monitor operations require initialized native state. Unlock, notify and
  * wait require ownership; wait returns locked even on failure.

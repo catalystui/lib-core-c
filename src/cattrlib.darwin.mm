@@ -4,17 +4,16 @@
 
 using namespace catalyst;
 
-#if CATALYST_SUPPORTS_32BIT
 struct CATTRLIB_DARWIN_SEMAPHORE {
     MONITOR monitor;
-    UINT count;
+    NUINT count;
 };
 
 static CATALYST_BOOL cattr_darwin_semaphore_ready(POINTERW state) {
     return ((CATTRLIB_DARWIN_SEMAPHORE*) state)->count != 0 ? TRUE : FALSE;
 }
 
-CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, UINT initial_count) {
+CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, NUINT initial_count) {
     RESULT allocation = catmm_heap_alloc(state, (NUINT) sizeof(CATTRLIB_DARWIN_SEMAPHORE));
     if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, 0, 0x02, allocation.detail);
     CATTRLIB_DARWIN_SEMAPHORE* semaphore = (CATTRLIB_DARWIN_SEMAPHORE*) *state;
@@ -40,7 +39,7 @@ CATALYST_RESULT cattr_platform_semaphore_wait(POINTERW state) {
 CATALYST_RESULT cattr_platform_semaphore_post(POINTERW state) {
     CATTRLIB_DARWIN_SEMAPHORE* semaphore = (CATTRLIB_DARWIN_SEMAPHORE*) state;
     cattr_monitor_lock(&semaphore->monitor);
-    if (semaphore->count == (UINT) CATALYST_INT_MAX) {
+    if (semaphore->count == CATTRLIB_SEMAPHORE_LIMIT) {
         cattr_monitor_unlock(&semaphore->monitor);
         return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0, 0x02, 0);
     }
@@ -59,5 +58,4 @@ CATALYST_RESULT cattr_platform_semaphore_free(POINTERW* state) {
     *state = 0;
     return RESULT(STATUS_CODE_SUCCESS, 0, 0x04, 0);
 }
-#endif
 #endif

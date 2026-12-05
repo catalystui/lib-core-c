@@ -33,10 +33,8 @@ typedef ::CATTRLIB_PROCESS PROCESS;
 typedef ::CATTRLIB_THREAD THREAD;
 /** An exclusive, non-recursive process-local lock. Owns its native state. */
 typedef ::CATTRLIB_MUTEX MUTEX;
-#if CATALYST_SUPPORTS_32BIT
 /** An unnamed process-local semaphore owning its native permit counter. */
 typedef ::CATTRLIB_SEMAPHORE SEMAPHORE;
-#endif
 /** Exclusive lock with a condition for coordinating waiters. Owns its native state. */
 typedef ::CATTRLIB_MONITOR MONITOR;
 /** Selects work for an associated thread. Owns its events and storage; borrows the thread. Change subscriptions only at quiescence. */
@@ -152,9 +150,8 @@ inline RESULT mutex_free(MUTEX* mutex) {
  * C++ API :: SEMAPHORE OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-#if CATALYST_SUPPORTS_32BIT
 /** Establish an unnamed semaphore in unused storage with the requested permit count. */
-inline RESULT semaphore_create(SEMAPHORE* semaphore, UINT initial_count) {
+inline RESULT semaphore_create(SEMAPHORE* semaphore, NUINT initial_count) {
     return ::cattr_semaphore_create(semaphore, initial_count);
 }
 
@@ -172,7 +169,6 @@ inline RESULT semaphore_post(SEMAPHORE* semaphore) {
 inline RESULT semaphore_free(SEMAPHORE* semaphore) {
     return ::cattr_semaphore_free(semaphore);
 }
-#endif
 
 /* -------------------------------------------------------------------------------------------------
  * C++ API :: MONITOR OPERATIONS

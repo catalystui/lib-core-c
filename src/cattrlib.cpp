@@ -221,10 +221,9 @@ CATALYST_RESULT cattr_mutex_free(MUTEX* mutex) {
  * C API :: SEMAPHORE OPERATIONS
  * ------------------------------------------------------------------------------------------------- */
 
-#if CATALYST_SUPPORTS_32BIT
-CATALYST_RESULT cattr_semaphore_create(SEMAPHORE* semaphore, UINT initial_count) {
+CATALYST_RESULT cattr_semaphore_create(SEMAPHORE* semaphore, NUINT initial_count) {
     semaphore->state = 0;
-    if (initial_count > (UINT) CATALYST_INT_MAX) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x17, 0x01, 1);
+    if (initial_count > CATTRLIB_SEMAPHORE_LIMIT) return RESULT(STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x17, 0x01, 1);
     RESULT created = cattr_platform_semaphore_create(&semaphore->state, initial_count);
     return RESULT(created.status, 0x17, created.operation, created.detail);
 }
@@ -244,7 +243,6 @@ CATALYST_RESULT cattr_semaphore_free(SEMAPHORE* semaphore) {
     RESULT released = cattr_platform_semaphore_free(&semaphore->state);
     return RESULT(released.status, 0x1A, released.operation, released.detail);
 }
-#endif
 
 /* -------------------------------------------------------------------------------------------------
  * C API :: MONITOR OPERATIONS

@@ -240,8 +240,6 @@ typedef struct CATTRLIB_MUTEX {
 
 An unnamed process-local permit counter. Do not copy a live record or access its state directly.
 
-<span data-heading-badge="CATALYST_SUPPORTS_32BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_32BIT to be 1"></span>
-
 ```c
 typedef struct CATTRLIB_SEMAPHORE {
     CATMMLIB_POINTERW state;
@@ -777,7 +775,7 @@ Linux uses unnamed POSIX semaphores; Windows uses unnamed Win32 semaphores. macO
 #### cattr_semaphore_create
 
 ```c
-CATALYST_RESULT cattr_semaphore_create(CATTRLIB_SEMAPHORE* semaphore, CATALYST_UINT initial_count);
+CATALYST_RESULT cattr_semaphore_create(CATTRLIB_SEMAPHORE* semaphore, CATALYST_NUINT initial_count);
 ```
 
 Establish a semaphore with `initial_count` available permits. If creation fails, the record is empty or retains state for `cattr_semaphore_free` only.
@@ -785,7 +783,7 @@ Establish a semaphore with `initial_count` available permits. If creation fails,
 **Parameters:**
 
 - `semaphore`: Writable unused record with no owned state.
-- `initial_count`: Number of initial permits. Zero is valid. At most `CATALYST_INT_MAX`, and subject to a lower native limit if applicable.
+- `initial_count`: Number of initial permits. Zero is valid. Limited to the lower of 2,147,483,647 and `CATALYST_NUINT_MAX`. The Linux native limit may be lower.
 
 **C++ equivalent:** `catalyst::semaphore_create`.
 
@@ -795,11 +793,12 @@ Establish a semaphore with `initial_count` available permits. If creation fails,
 
 | Result | Status | Operation | Detail |
 | --- | --- | --- | --- |
-| `0x81170101` | `ERROR_INVALID_ARGUMENT`: count exceeds the portable limit | Validate initial permit count | Argument index: `initial_count` |
+| `0x81170101` | `ERROR_INVALID_ARGUMENT`: count exceeds the CATTRLIB permit limit | Validate initial permit count | Argument index: `initial_count` |
 | `0x84170200` | `ERROR_ACCESS_DENIED`: heap allocation was denied on macOS | Allocate platform state | — |
 | `0x86170200` | `ERROR_SYSTEM_NOT_SUPPORTED`: native page configuration is unavailable on macOS | Allocate platform state | — |
 | `0x90170200` | `ERROR_BUFFER_OVERFLOW`: native storage extent cannot be represented | Allocate platform state | — |
 | `0x91170200` | `ERROR_ALLOCATION_FAILED`: heap allocation failed | Allocate platform state | — |
+| `0x81170601` | `ERROR_INVALID_ARGUMENT`: count cannot be represented by the native Linux parameter | Validate count before conversion | Argument index: `initial_count` |
 | `0x81170301` | `ERROR_INVALID_ARGUMENT`: count exceeds the Linux native limit | Initialize semaphore | Argument index: `initial_count` |
 | `0x82170300` | `ERROR_INVALID_STATE`: native state or operation failed | Initialize native semaphore or Core monitor | — |
 | `0x84170300` | `ERROR_ACCESS_DENIED`: native operation was denied | Initialize native semaphore or Core monitor | — |
