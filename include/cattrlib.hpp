@@ -31,6 +31,12 @@ typedef ::CATTRLIB_EVENT EVENT;
 typedef ::CATTRLIB_PROCESS PROCESS;
 /** A path of execution within a process. Owns its state; borrows its process and arguments. */
 typedef ::CATTRLIB_THREAD THREAD;
+/** An exclusive, non-recursive process-local lock that owns its native state. */
+typedef ::CATTRLIB_MUTEX MUTEX;
+/** An unnamed process-local semaphore owning its native permit counter. */
+typedef ::CATTRLIB_SEMAPHORE SEMAPHORE;
+/** Exclusive lock owning native state and providing a condition for coordinating waiters. */
+typedef ::CATTRLIB_MONITOR MONITOR;
 /** Selects work for an associated thread. Owns its events and storage; borrows the thread. Change subscriptions only at quiescence. */
 typedef ::CATTRLIB_DISPATCHER DISPATCHER;
 
@@ -114,6 +120,88 @@ inline BOOL thread_equals(const THREAD* thread1, const THREAD* thread2) {
 /** Release a captured, unstarted, joined or failed thread after all borrowers finish. */
 inline RESULT thread_free(THREAD* thread) {
     return ::cattr_thread_free(thread);
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * C++ API :: MUTEX OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an unlocked mutex in unused storage, leaving null or cleanup-only state on failure. */
+inline RESULT mutex_create(MUTEX* mutex) {
+    return ::cattr_mutex_create(mutex);
+}
+
+/** Acquire a live mutex not already owned by the caller, blocking if needed. */
+inline RESULT mutex_lock(MUTEX* mutex) {
+    return ::cattr_mutex_lock(mutex);
+}
+
+/** Release a live mutex owned by the caller. */
+inline RESULT mutex_unlock(MUTEX* mutex) {
+    return ::cattr_mutex_unlock(mutex);
+}
+
+/** Release unlocked mutex resources after all users finish; a failed release permits only retry. */
+inline RESULT mutex_free(MUTEX* mutex) {
+    return ::cattr_mutex_free(mutex);
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * C++ API :: SEMAPHORE OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an unnamed semaphore in unused storage with the requested permit count. */
+inline RESULT semaphore_create(SEMAPHORE* semaphore, NUINT initial_count) {
+    return ::cattr_semaphore_create(semaphore, initial_count);
+}
+
+/** Consume one permit, blocking at zero until one is available or the native wait fails. */
+inline RESULT semaphore_wait(SEMAPHORE* semaphore) {
+    return ::cattr_semaphore_wait(semaphore);
+}
+
+/** Add one permit without requiring prior acquisition by the caller. */
+inline RESULT semaphore_post(SEMAPHORE* semaphore) {
+    return ::cattr_semaphore_post(semaphore);
+}
+
+/** Release semaphore resources after all users finish; failed release permits only retry. */
+inline RESULT semaphore_free(SEMAPHORE* semaphore) {
+    return ::cattr_semaphore_free(semaphore);
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * C++ API :: MONITOR OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an unlocked monitor, leaving null or cleanup-only state on failure. */
+inline RESULT monitor_create(MONITOR* monitor) {
+    return ::cattr_monitor_create(monitor);
+}
+
+/** Acquire a live monitor not already owned by the calling thread. */
+inline void monitor_lock(MONITOR* monitor) {
+    ::cattr_monitor_lock(monitor);
+}
+
+/** Release the calling thread's ownership of a live monitor. */
+inline void monitor_unlock(MONITOR* monitor) {
+    ::cattr_monitor_unlock(monitor);
+}
+
+/** Wait under ownership for readiness; zero polls, NUINT_MAX waits indefinitely, and all returns retain ownership. */
+inline RESULT monitor_wait(MONITOR* monitor, NUINT timeout, BOOL (*ready)(POINTERW), POINTERW arguments) {
+    return ::cattr_monitor_wait(monitor, timeout, ready, arguments);
+}
+
+/** Wake all current waiters after updating protected state; the caller retains ownership. */
+inline void monitor_notify_all(MONITOR* monitor) {
+    ::cattr_monitor_notify_all(monitor);
+}
+
+/** Release an unlocked monitor after all users finish; a failed release permits only retry. */
+inline RESULT monitor_free(MONITOR* monitor) {
+    return ::cattr_monitor_free(monitor);
 }
 
 /* -------------------------------------------------------------------------------------------------

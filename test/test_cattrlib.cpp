@@ -675,6 +675,216 @@ static BOOL test_dispatcher_events(int* failed, PROCESS* process, POINTER (*rule
     return TRUE;
 }
 
+static BOOL start_sync_worker(int* failed, PROCESS* process, THREAD* thread, void (*entry)(POINTERW), POINTERW args) {
+    if (check(failed, status_code_is_success(thread_create(thread, process, (POINTERX) entry, args).status), "create synchronization worker") &&
+        check(failed, status_code_is_success(thread_start(thread).status), "start synchronization worker")) return TRUE;
+    check(failed, status_code_is_success(thread_free(thread).status), "free unstarted synchronization worker");
+    return FALSE;
+}
+
+static BOOL join_sync_worker(int* failed, THREAD* thread) {
+    if (!check(failed, status_code_is_success(thread_wait(thread).status), "join synchronization worker")) return FALSE;
+    check(failed, status_code_is_success(thread_free(thread).status), "free synchronization worker");
+    return TRUE;
+}
+
+struct MUTEX_TEST {
+    MUTEX* mutex;
+    NUINT count;
+    RESULT acquired;
+    RESULT released;
+};
+
+static void mutex_test_worker(POINTERW args) {
+    MUTEX_TEST* state = (MUTEX_TEST*) args;
+    state->acquired = cattr_mutex_lock(state->mutex);
+    if (!status_code_is_success(state->acquired.status)) return;
+    ++state->count;
+    state->released = mutex_unlock(state->mutex);
+}
+
+static void test_mutex(int* failed, PROCESS* process) {
+    MUTEX mutex;
+    RESULT created = cattr_mutex_create(&mutex);
+    check(failed, matches(created, STATUS_CODE_SUCCESS, 0x13, 0x04), "mutex creation");
+    if (status_code_is_success(created.status)) {
+        RESULT acquired = mutex_lock(&mutex);
+        check(failed, matches(acquired, STATUS_CODE_SUCCESS, 0x14, 0x02), "mutex acquire");
+        if (status_code_is_success(acquired.status)) {
+            MUTEX_TEST state = { &mutex, 0, RESULT(0, 0, 0, 0), RESULT(0, 0, 0, 0) };
+            THREAD thread;
+            BOOL started = start_sync_worker(failed, process, &thread, mutex_test_worker, &state);
+            ++state.count;
+            check(failed, matches(cattr_mutex_unlock(&mutex), STATUS_CODE_SUCCESS, 0x15, 0x02), "mutex release");
+            if (started && join_sync_worker(failed, &thread)) {
+                check(failed, matches(state.acquired, STATUS_CODE_SUCCESS, 0x14, 0x02), "mutex acquired by another thread");
+                check(failed, matches(state.released, STATUS_CODE_SUCCESS, 0x15, 0x02) && state.count == 2, "mutex protects both updates");
+            }
+        }
+        check(failed, matches(mutex_free(&mutex), STATUS_CODE_SUCCESS, 0x16, 0x04), "mutex free");
+    } else {
+        mutex_free(&mutex);
+    }
+    check(failed, matches(cattr_mutex_free(&mutex), STATUS_CODE_SUCCESS_NOOP, 0x16, 0x01), "mutex repeated free");
+}
+
+struct SEMAPHORE_TEST {
+    SEMAPHORE* semaphore;
+    RESULT waited;
+};
+
+static void semaphore_test_worker(POINTERW args) {
+    SEMAPHORE_TEST* state = (SEMAPHORE_TEST*) args;
+    state->waited = cattr_semaphore_wait(state->semaphore);
+}
+
+static void test_semaphore(int* failed, PROCESS* process) {
+    SEMAPHORE semaphore;
+    RESULT created = cattr_semaphore_create(&semaphore, 2);
+    check(failed, matches(created, STATUS_CODE_SUCCESS, 0x17, 0x05), "semaphore initial permit count");
+    if (status_code_is_success(created.status)) {
+        check(failed, matches(semaphore_wait(&semaphore), STATUS_CODE_SUCCESS, 0x18, 0x02), "consume first initial permit");
+        check(failed, matches(cattr_semaphore_wait(&semaphore), STATUS_CODE_SUCCESS, 0x18, 0x02), "consume second initial permit");
+        check(failed, matches(cattr_semaphore_free(&semaphore), STATUS_CODE_SUCCESS, 0x1A, 0x04), "semaphore free after drain");
+    } else {
+        semaphore_free(&semaphore);
+    }
+    check(failed, matches(semaphore_free(&semaphore), STATUS_CODE_SUCCESS_NOOP, 0x1A, 0x01), "semaphore repeated free");
+
+    created = semaphore_create(&semaphore, 0);
+    check(failed, matches(created, STATUS_CODE_SUCCESS, 0x17, 0x05), "semaphore starts with no permits");
+    if (status_code_is_success(created.status)) {
+        SEMAPHORE_TEST state = { &semaphore, RESULT(0, 0, 0, 0) };
+        THREAD thread;
+        if (start_sync_worker(failed, process, &thread, semaphore_test_worker, &state)) {
+            check(failed, matches(semaphore_post(&semaphore), STATUS_CODE_SUCCESS, 0x19, 0x03), "post to another thread without owning a permit");
+            if (join_sync_worker(failed, &thread)) {
+                check(failed, matches(state.waited, STATUS_CODE_SUCCESS, 0x18, 0x02), "consume the posted permit on another thread");
+            }
+        }
+        check(failed, matches(semaphore_free(&semaphore), STATUS_CODE_SUCCESS, 0x1A, 0x04), "free zero-initialized semaphore after worker");
+    } else {
+        semaphore_free(&semaphore);
+    }
+
+    const NUINT contract_limit = TARGET_SIZEOF_VOID_P < 4 ? (NUINT) CATALYST_NUINT_MAX : (NUINT) 0x7FFFFFFFUL;
+    if (contract_limit < (NUINT) CATALYST_NUINT_MAX) {
+        created = semaphore_create(&semaphore, (NUINT) (contract_limit + (NUINT) 1));
+        check(failed, matches(created, STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x17, 0x01, 1), "semaphore rejects count above contract maximum");
+        check(failed, matches(semaphore_free(&semaphore), STATUS_CODE_SUCCESS_NOOP, 0x1A, 0x01), "rejection leaves semaphore empty");
+    }
+
+    created = semaphore_create(&semaphore, contract_limit);
+#if TARGET_PLATFORM_LINUX
+    // The Linux native limit may be lower than the public bound.
+    if (matches(created, STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x17, 0x03, 1) ||
+        matches(created, STATUS_CODE_ERROR_INVALID_ARGUMENT, 0x17, 0x06, 1)) {
+        check(failed, matches(semaphore_free(&semaphore), STATUS_CODE_SUCCESS_NOOP, 0x1A, 0x01), "native permit limit leaves semaphore empty");
+        return;
+    }
+#endif
+    check(failed, matches(created, STATUS_CODE_SUCCESS, 0x17, 0x05), "semaphore accepts contract maximum");
+    if (status_code_is_success(created.status)) {
+        check(failed, matches(cattr_semaphore_post(&semaphore), STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x19, 0x02), "post at maximum reports overflow");
+        RESULT waited = semaphore_wait(&semaphore);
+        check(failed, matches(waited, STATUS_CODE_SUCCESS, 0x18, 0x02), "overflow preserves available permits");
+        if (status_code_is_success(waited.status)) {
+            check(failed, matches(semaphore_post(&semaphore), STATUS_CODE_SUCCESS, 0x19, 0x03), "one consumed permit restores room for one post");
+        }
+        check(failed, matches(semaphore_post(&semaphore), STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x19, 0x02), "posting one permit restores the full count");
+        check(failed, matches(semaphore_free(&semaphore), STATUS_CODE_SUCCESS, 0x1A, 0x04), "semaphore free with unspent permits");
+    } else {
+        semaphore_free(&semaphore);
+    }
+}
+
+struct MONITOR_TEST {
+    MONITOR* monitor;
+    BOOL ready;
+    BYTE arrived;
+    BYTE expected;
+    BYTE completed;
+};
+
+struct MONITOR_WAITER {
+    MONITOR_TEST* state;
+    RESULT waited;
+};
+
+static BOOL monitor_test_ready(POINTERW args) {
+    return ((MONITOR_TEST*) args)->ready;
+}
+
+static BOOL monitor_test_arrived(POINTERW args) {
+    MONITOR_TEST* state = (MONITOR_TEST*) args;
+    return state->arrived == state->expected ? TRUE : FALSE;
+}
+
+static void monitor_test_worker(POINTERW args) {
+    MONITOR_WAITER* worker = (MONITOR_WAITER*) args;
+    MONITOR_TEST* state = worker->state;
+    cattr_monitor_lock(state->monitor);
+    ++state->arrived;
+    monitor_notify_all(state->monitor);
+    worker->waited = monitor_wait(state->monitor, 5000, monitor_test_ready, state);
+    if (status_code_is_success(worker->waited.status)) ++state->completed;
+    cattr_monitor_unlock(state->monitor);
+}
+
+static void test_monitor(int* failed, PROCESS* process) {
+    MONITOR monitor;
+    RESULT created = monitor_create(&monitor);
+    check(failed, matches(created, STATUS_CODE_SUCCESS, 0x1B, 0x08), "monitor creation");
+    if (!status_code_is_success(created.status)) {
+        monitor_free(&monitor);
+        return;
+    }
+
+#if TARGET_PLATFORM_WIN32
+    const OPERATION_CODE timeout_operation = 0x0B;
+    const OPERATION_CODE wake_operation = 0x0D;
+#else
+    const OPERATION_CODE timeout_operation = 0x05;
+    const OPERATION_CODE wake_operation = 0x09;
+#endif
+
+    MONITOR_TEST state = { &monitor, FALSE, 0, 0, 0 };
+    monitor_lock(&monitor);
+    check(failed, matches(cattr_monitor_wait(&monitor, 0, monitor_test_ready, &state), STATUS_CODE_ERROR_TIMEOUT, 0x1C, 0x02), "monitor nonblocking wait reports false predicate");
+    check(failed, matches(monitor_wait(&monitor, 10, monitor_test_ready, &state), STATUS_CODE_ERROR_TIMEOUT, 0x1C, timeout_operation), "monitor finite timeout reacquires ownership");
+    state.ready = TRUE;
+    check(failed, matches(monitor_wait(&monitor, 0, monitor_test_ready, &state), STATUS_CODE_SUCCESS, 0x1C, 0x01), "monitor nonblocking wait accepts true predicate");
+    check(failed, matches(cattr_monitor_wait(&monitor, CATALYST_NUINT_MAX, monitor_test_ready, &state), STATUS_CODE_SUCCESS, 0x1C, 0x01), "monitor infinite budget accepts already-ready predicate");
+    state.ready = FALSE;
+    monitor_unlock(&monitor);
+
+    THREAD threads[2];
+    MONITOR_WAITER first = { &state, RESULT(0, 0, 0, 0) };
+    MONITOR_WAITER second = { &state, RESULT(0, 0, 0, 0) };
+    MONITOR_WAITER* waiters[] = { &first, &second };
+    for (BYTE i = 0; i < (BYTE) 2; ++i) {
+        if (!start_sync_worker(failed, process, &threads[i], monitor_test_worker, waiters[i])) break;
+        ++state.expected;
+    }
+    monitor_lock(&monitor);
+    if (state.expected != 0) {
+        RESULT arrived = monitor_wait(&monitor, 5000, monitor_test_arrived, &state);
+        check(failed, status_code_is_success(arrived.status) && state.arrived == state.expected && state.completed == 0, "monitor waiters enter while predicate is false");
+    }
+    // Acquiring this lock after each arrival means each waiter released it to wait.
+    state.ready = TRUE;
+    cattr_monitor_notify_all(&monitor);
+    monitor_unlock(&monitor);
+    for (BYTE i = 0; i < state.expected; ++i) {
+        if (join_sync_worker(failed, &threads[i])) {
+            check(failed, matches(waiters[i]->waited, STATUS_CODE_SUCCESS, 0x1C, wake_operation), "notified monitor waiter reacquires and rechecks predicate");
+        }
+    }
+    check(failed, state.expected == 2 && state.completed == 2, "monitor broadcast releases both waiters");
+    check(failed, matches(cattr_monitor_free(&monitor), STATUS_CODE_SUCCESS, 0x1D, 0x06), "monitor free");
+    check(failed, matches(monitor_free(&monitor), STATUS_CODE_SUCCESS_NOOP, 0x1D, 0x05), "monitor repeated free");
+}
+
 int main() {
     int failed = 0;
     test_events(&failed);
@@ -691,6 +901,11 @@ int main() {
         check(&failed, process_equals(&process, &other), "process identity");
     }
     check(&failed, status_code_is_success(process_free(&other).status), "release other process");
+    std::printf("\nMutex, semaphore and monitor\n");
+    test_mutex(&failed, &process);
+    test_semaphore(&failed, &process);
+    test_monitor(&failed, &process);
+
 
     /* Zero capacity is a reported creation failure, and failed creation is freeable. */
     {

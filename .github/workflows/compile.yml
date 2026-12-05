@@ -119,7 +119,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           cmake --build target/ci --parallel --target cattrlib_shared test_cattrlib perf_cattrlib
           $output = 'build/linux/linux/${{ matrix.arch }}/release'
-          & "$output/test_cattrlib"
+          # Fail promptly if a synchronization regression blocks the test.
+          timeout --kill-after=5s 120s "$output/test_cattrlib"
           # Bound benchmark execution so a synchronization regression cannot hang CI.
           timeout 120s "$output/perf_cattrlib"
 

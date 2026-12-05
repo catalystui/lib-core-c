@@ -70,6 +70,21 @@ typedef struct CATTRLIB_THREAD {
     CATMMLIB_POINTERW state;
 } CATTRLIB_THREAD;
 
+/** An exclusive, non-recursive process-local lock that owns its native state. */
+typedef struct CATTRLIB_MUTEX {
+    CATMMLIB_POINTERW state;
+} CATTRLIB_MUTEX;
+
+/** An unnamed process-local semaphore owning its native permit counter. */
+typedef struct CATTRLIB_SEMAPHORE {
+    CATMMLIB_POINTERW state;
+} CATTRLIB_SEMAPHORE;
+
+/** Exclusive lock owning native state and providing a condition for coordinating waiters. */
+typedef struct CATTRLIB_MONITOR {
+    CATMMLIB_POINTERW state;
+} CATTRLIB_MONITOR;
+
 /** Selects work for an associated thread. Owns its events and storage; borrows the thread. Change subscriptions only at quiescence. */
 typedef struct CATTRLIB_DISPATCHER {
     CATTRLIB_THREAD* thread;
@@ -149,6 +164,60 @@ CATTRLIB_API CATALYST_BOOL cattr_thread_equals(const CATTRLIB_THREAD* thread1, c
 
 /** Release a captured, unstarted, joined or failed thread after all borrowers finish. */
 CATTRLIB_API CATALYST_RESULT cattr_thread_free(CATTRLIB_THREAD* thread);
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: MUTEX OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an unlocked mutex in unused storage, leaving null or cleanup-only state on failure. */
+CATTRLIB_API CATALYST_RESULT cattr_mutex_create(CATTRLIB_MUTEX* mutex);
+
+/** Acquire a live mutex not already owned by the caller, blocking if needed. */
+CATTRLIB_API CATALYST_RESULT cattr_mutex_lock(CATTRLIB_MUTEX* mutex);
+
+/** Release a live mutex owned by the caller. */
+CATTRLIB_API CATALYST_RESULT cattr_mutex_unlock(CATTRLIB_MUTEX* mutex);
+
+/** Release unlocked mutex resources after all users finish; a failed release permits only retry. */
+CATTRLIB_API CATALYST_RESULT cattr_mutex_free(CATTRLIB_MUTEX* mutex);
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: SEMAPHORE OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an unnamed semaphore in unused storage with the requested permit count. */
+CATTRLIB_API CATALYST_RESULT cattr_semaphore_create(CATTRLIB_SEMAPHORE* semaphore, CATALYST_NUINT initial_count);
+
+/** Consume one permit, blocking at zero until one is available or the native wait fails. */
+CATTRLIB_API CATALYST_RESULT cattr_semaphore_wait(CATTRLIB_SEMAPHORE* semaphore);
+
+/** Add one permit without requiring prior acquisition by the caller. */
+CATTRLIB_API CATALYST_RESULT cattr_semaphore_post(CATTRLIB_SEMAPHORE* semaphore);
+
+/** Release semaphore resources after all users finish; failed release permits only retry. */
+CATTRLIB_API CATALYST_RESULT cattr_semaphore_free(CATTRLIB_SEMAPHORE* semaphore);
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: MONITOR OPERATIONS
+ * ------------------------------------------------------------------------------------------------- */
+
+/** Establish an unlocked monitor, leaving null or cleanup-only state on failure. */
+CATTRLIB_API CATALYST_RESULT cattr_monitor_create(CATTRLIB_MONITOR* monitor);
+
+/** Acquire a live monitor not already owned by the calling thread. */
+CATTRLIB_API void cattr_monitor_lock(CATTRLIB_MONITOR* monitor);
+
+/** Release the calling thread's ownership of a live monitor. */
+CATTRLIB_API void cattr_monitor_unlock(CATTRLIB_MONITOR* monitor);
+
+/** Wait under ownership for readiness; zero polls, NUINT_MAX waits indefinitely, and all returns retain ownership. */
+CATTRLIB_API CATALYST_RESULT cattr_monitor_wait(CATTRLIB_MONITOR* monitor, CATALYST_NUINT timeout, CATALYST_BOOL (*ready)(CATMMLIB_POINTERW), CATMMLIB_POINTERW arguments);
+
+/** Wake all current waiters after updating protected state; the caller retains ownership. */
+CATTRLIB_API void cattr_monitor_notify_all(CATTRLIB_MONITOR* monitor);
+
+/** Release an unlocked monitor after all users finish; a failed release permits only retry. */
+CATTRLIB_API CATALYST_RESULT cattr_monitor_free(CATTRLIB_MONITOR* monitor);
 
 /* -------------------------------------------------------------------------------------------------
  * C API :: DISPATCHER OPERATIONS
