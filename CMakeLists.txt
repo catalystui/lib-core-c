@@ -198,6 +198,11 @@ endforeach()
 
 foreach(TARGET_NAME IN LISTS CATALYST_RELEASE_LIBRARIES CATALYST_RELEASE_EXECUTABLES)
     get_target_property(TARGET_TYPE ${TARGET_NAME} TYPE)
+    if(TARGET_PLATFORM_LINUX AND TARGET_TYPE STREQUAL "SHARED_LIBRARY")
+        # Core shared libraries and their private shared dependencies are co-located.
+        # Use the install RUNPATH directly; avoid CMake's build-tree rewrite padding.
+        set_property(TARGET ${TARGET_NAME} PROPERTY BUILD_WITH_INSTALL_RPATH TRUE)
+    endif()
     if(MSVC)
         target_compile_options(${TARGET_NAME} PRIVATE
             "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>>:/O2;/Gy;/Gw>"
