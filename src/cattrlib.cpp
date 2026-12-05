@@ -495,13 +495,21 @@ CATALYST_RESULT cattr_dispatcher_submit(DISPATCHER* dispatcher, POINTERX operati
         return cattr_report_cancelled(dispatcher, state, STATUS_CODE_ERROR_TIMEOUT, 0);
     }
     CATTRLIB_SUBMISSION submission;
-    submission.dispatcher = dispatcher;
-    submission.operation = operation;
-    submission.arguments = arguments;
-    submission.awaited = wait;
-    submission.invocation = 0;
-    RESULT admission = cattr_wait(state, timeout, cattr_submission_ready, &submission);
-    CATTRLIB_INVOCATION* invocation = (CATTRLIB_INVOCATION*) submission.invocation;
+    RESULT admission;
+    CATTRLIB_INVOCATION* invocation = 0;
+    if (timeout == 0 && state->pool.cardinality == state->pool.capacity) {
+        /* With ownership and no admission budget, nothing can free a slot. */
+        admission.status = STATUS_CODE_ERROR_TIMEOUT;
+        admission.detail = 0;
+    } else {
+        submission.dispatcher = dispatcher;
+        submission.operation = operation;
+        submission.arguments = arguments;
+        submission.awaited = wait;
+        submission.invocation = 0;
+        admission = cattr_wait(state, timeout, cattr_submission_ready, &submission);
+        invocation = (CATTRLIB_INVOCATION*) submission.invocation;
+    }
     if (invocation == 0) {
         cattr_platform_monitor_unlock(state->monitor);
         if (!status_code_is_success(admission.status)) return RESULT(admission.status, 0x0B, 0x03, admission.detail);
