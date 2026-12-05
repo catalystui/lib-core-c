@@ -102,6 +102,16 @@ configure_target(
 target_link_libraries(catoolib_shared PUBLIC catrllib_shared)
 target_link_libraries(catoolib_static PUBLIC catrllib_static)
 
+# catdblib
+add_library(catdblib_shared SHARED)
+add_library(catdblib_static STATIC)
+configure_target(
+    NAME catdb
+    TARGETS catdblib_shared catdblib_static
+    SOURCES
+        src/catdblib.cpp
+)
+
 # cattrlib: the POSIX backend is shared by Linux and Darwin.
 if(TARGET_PLATFORM_WIN32 OR TARGET_PLATFORM_LINUX OR TARGET_PLATFORM_DARWIN)
     if(TARGET_PLATFORM_WIN32)
@@ -140,6 +150,7 @@ target_compile_definitions(catcvlib_shared PRIVATE CATCVLIB_EXPORTS INTERFACE CA
 target_compile_definitions(catrllib_shared PRIVATE CATRLLIB_EXPORTS INTERFACE CATRLLIB_USE_DLL)
 target_compile_definitions(catstlib_shared PRIVATE CATSTLIB_EXPORTS INTERFACE CATSTLIB_USE_DLL)
 target_compile_definitions(catoolib_shared PRIVATE CATOOLIB_EXPORTS INTERFACE CATOOLIB_USE_DLL)
+target_compile_definitions(catdblib_shared PRIVATE CATDBLIB_EXPORTS INTERFACE CATDBLIB_USE_DLL)
 
 if(CATALYST_CORE_BUILD_TESTS)
     # Define test executables
@@ -161,6 +172,8 @@ if(CATALYST_CORE_BUILD_TESTS)
     target_link_libraries(perf_catstlib PRIVATE catstlib_static)
     target_link_libraries(test_catoolib PRIVATE catoolib_static)
     target_link_libraries(perf_catoolib PRIVATE catoolib_static)
+    target_link_libraries(test_catdblib PRIVATE catdblib_static)
+    target_link_libraries(perf_catdblib PRIVATE catdblib_static)
     if(TARGET cattrlib_static)
         target_link_libraries(test_cattrlib PRIVATE cattrlib_static)
         target_link_libraries(perf_cattrlib PRIVATE cattrlib_static)
@@ -175,10 +188,11 @@ set(CATALYST_RELEASE_LIBRARIES
     catrllib_shared catrllib_static
     catstlib_shared catstlib_static
     catoolib_shared catoolib_static
+    catdblib_shared catdblib_static
 )
 set(CATALYST_RELEASE_EXECUTABLES)
 if(CATALYST_CORE_BUILD_TESTS)
-    set(CATALYST_RELEASE_EXECUTABLES test_catcvlib perf_catcvlib test_cattelib test_catmmlib test_catrllib perf_cattelib perf_catmmlib perf_catrllib test_catoolib perf_catoolib test_catstlib perf_catstlib)
+    set(CATALYST_RELEASE_EXECUTABLES test_catcvlib perf_catcvlib test_cattelib test_catmmlib test_catrllib perf_cattelib perf_catmmlib perf_catrllib test_catoolib perf_catoolib test_catstlib perf_catstlib test_catdblib perf_catdblib)
 endif()
 
 if(TARGET cattrlib_static)

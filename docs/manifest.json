@@ -56,6 +56,11 @@
                     "title": "CATOOLIB",
                     "path": "/api-reference/catoolib",
                     "alignment": "block"
+                },
+                {
+                    "title": "CATDBLIB",
+                    "path": "/api-reference/catdblib",
+                    "alignment": "block"
                 }
             ]
         }

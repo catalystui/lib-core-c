@@ -43,10 +43,11 @@ The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 an
 | [CATSTLIB](include/catstlib.h) | `catst` | Explicitly owned UTF-8 strings, manipulation, and exact comparison. |
 | [CATTRLIB](include/cattrlib.h) | `cattr` | Events, process and thread operations, bounded dispatch, and work selection. |
 | [CATOOLIB](include/catoolib.h) | `catoo` | Members, objects, fields, methods, properties, structures, classes, and interfaces. |
+| [CATDBLIB](include/catdblib.h) | `catdb` | Bounded diagnostic traces of operation Results. |
 
-Each module provides a C header (`.h`) and a C++ wrapper (`.hpp`) in [include/](include/). The seven compiled libraries are available as static and shared targets. CATTRLIB is built on Windows, macOS, and Linux; CATMMLIB provides native allocation backends for the same platforms.
+Each module provides a C header (`.h`) and a C++ wrapper (`.hpp`) in [include/](include/). The eight compiled libraries are available as static and shared targets. CATTRLIB is built on Windows, macOS, and Linux; CATMMLIB provides native allocation backends for the same platforms.
 
-CATTELIB and CATMMLIB depend on the foundational CATALYST headers. CATCVLIB uses CATMMLIB for floating-point representation copying; CATRLLIB depends on CATMMLIB; CATSTLIB depends on CATTELIB, CATMMLIB, and CATRLLIB; CATTRLIB and CATOOLIB depend on CATRLLIB. CATTRLIB additionally uses native threading facilities.
+CATTELIB, CATMMLIB, and CATDBLIB depend on the foundational CATALYST headers. CATCVLIB uses CATMMLIB for floating-point representation copying; CATRLLIB depends on CATMMLIB; CATSTLIB depends on CATTELIB, CATMMLIB, and CATRLLIB; CATTRLIB and CATOOLIB depend on CATRLLIB. CATTRLIB additionally uses native threading facilities.
 
 For more information, see the [Core documentation](docs/lang/en-US/index.md), [design assumptions](docs/lang/en-US/assumptions/index.md), and [API reference](docs/lang/en-US/api-reference/index.md).
 
@@ -108,6 +109,7 @@ Core provides the same namespaced CMake targets when built from source or instal
 | CATSTLIB | `Catalyst::catst_static` | `Catalyst::catst_shared` |
 | CATTRLIB | `Catalyst::cattr_static` | `Catalyst::cattr_shared` |
 | CATOOLIB | `Catalyst::catoo_static` | `Catalyst::catoo_shared` |
+| CATDBLIB | `Catalyst::catdb_static` | `Catalyst::catdb_shared` |
 
 Targets propagate public include paths, the generated configuration, shared-library import definitions, and required library dependencies. CATTRLIB targets are available on supported platforms only. Use a consistent static or shared dependency chain rather than embedding separate copies of stateful Core libraries into multiple shared libraries.
 

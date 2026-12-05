@@ -18,3 +18,4 @@ Reference documentation for the public APIs of CatalystUI Core.
 | [CATSTLIB](catstlib/index.md) | Explicitly owned UTF-8 strings, manipulation, and exact comparison. |
 | [CATTRLIB](cattrlib/index.md) | Events, process and thread execution, bounded dispatch, and work selection. |
 | [CATOOLIB](catoolib/index.md) | Addressable objects, members, fields, methods, properties, structures, classes, and interfaces. |
+| [CATDBLIB](catdblib/index.md) | Bounded diagnostic traces of operation Results. |
