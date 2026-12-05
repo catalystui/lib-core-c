@@ -103,7 +103,7 @@ Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmeti
 
 **[CATTRLIB](api-reference/cattrlib/index.md)**
 
-<p style="margin:0 0 0.85rem;max-width:20rem;">Represent processes, execute threads, and dispatch work.</p>
+<p style="margin:0 0 0.85rem;max-width:20rem;">Represent processes, execute threads, synchronize with mutexes, semaphores, and monitors, and dispatch work.</p>
 <small style="opacity:0.8;margin-top:auto;">Link: <code>cattr</code></small>
 </div>
 
@@ -194,7 +194,7 @@ A parent project can declare the revision first or set `FETCHCONTENT_SOURCE_DIR_
 
 Download target-specific packages from [GitHub Releases](https://github.com/catalystui/lib-core-c/releases). Each includes installed libraries, headers, CMake package files, and license notices. Published static archives contain native machine code, not IPO data; verification and performance executables are excluded.
 
-Maintainers can run the [Publish Release workflow](https://github.com/catalystui/lib-core-c/actions/workflows/release.yml) from `main` after updating version metadata. It builds configured release targets (including native Windows ARM64) and runs the CATTELIB, CATMMLIB, CATRLLIB, CATTRLIB, and CATOOLIB contract tests before publishing a tag at the built commit. CATCVLIB and CATSTLIB have standalone contract tests but are not currently run by the release workflow.
+Maintainers can run the [Publish Release workflow](https://github.com/catalystui/lib-core-c/actions/workflows/release.yml) from `main` after updating version metadata. It builds configured release targets (including native Windows ARM64) and runs the CATTELIB, CATMMLIB, CATRLLIB, CATTRLIB, and CATOOLIB contract tests before publishing a tag at the built commit. CATCVLIB, CATSTLIB, and CATDBLIB have standalone contract tests but are not currently run by the release workflow.
 
 After building Core, install into a dedicated prefix for the chosen target and configuration. For the Apple Silicon preset above:
 

@@ -16,6 +16,6 @@ Reference documentation for the public APIs of CatalystUI Core.
 | [CATCVLIB](catcvlib/index.md) | Invariant numeric parsing, formatting, hexadecimal, and Base64. |
 | [CATRLLIB](catrllib/index.md) | Set, Map, Array, File, Stream, Queue, Stack, Pool, Registry, HashSet, and HashMap. |
 | [CATSTLIB](catstlib/index.md) | Explicitly owned UTF-8 strings, manipulation, and exact comparison. |
-| [CATTRLIB](cattrlib/index.md) | Events, process and thread execution, bounded dispatch, and work selection. |
+| [CATTRLIB](cattrlib/index.md) | Events, processes, threads, mutexes, semaphores, monitors, and bounded dispatch. |
 | [CATOOLIB](catoolib/index.md) | Addressable objects, members, fields, methods, properties, structures, classes, and interfaces. |
 | [CATDBLIB](catdblib/index.md) | Bounded diagnostic traces of operation Results. |
