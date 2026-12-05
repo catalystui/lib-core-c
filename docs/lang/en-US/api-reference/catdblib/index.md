@@ -94,10 +94,12 @@ Copy all four bytes of `frame` into the trace. When the trace is full, replace t
 CATALYST_RESULT catdb_trace_get(const CATDBLIB_TRACE* trace, CATALYST_NUINT index);
 ```
 
-Return the recorded frame at the logical index, oldest first. All four Result bytes are returned unchanged as data.
+Read the recorded frame at the logical index, oldest first.
 
 **Parameters:**\
 `trace`: Readable trace initialized by [`catdb_trace_init`](#catdb_trace_init) whose frame storage remains valid.\
 `index`: Zero-based logical index less than `trace->count`.
+
+**Returns:** The recorded `CATALYST_RESULT` with all four bytes unchanged, as data rather than a diagnostic report.
 
 **C++:** `trace_get`.

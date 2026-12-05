@@ -189,7 +189,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $output = "build/$env:TARGET_VENDOR/$env:TARGET_SYSTEM/$env:TARGET_ARCHITECTURE/release"
           $suffix = if ($IsWindows) { '.exe' } else { '' }
-          $modules = 'catte', 'catmm', 'catrl', 'cattr', 'catoo'
+          $modules = 'catte', 'catmm', 'catrl', 'cattr', 'catoo', 'catdb'
           cmake --install target/publish --config Release --prefix "${PWD}/package"
           foreach ($module in $modules) {
             $name = "test_${module}lib$suffix"
