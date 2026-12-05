@@ -61,7 +61,7 @@ CATALYST_RESULT cattr_platform_mutex_free(POINTERW* state) {
 
 #if CATALYST_SUPPORTS_32BIT
 CATALYST_RESULT cattr_platform_semaphore_create(POINTERW* state, UINT initial_count) {
-    HANDLE handle = CreateSemaphoreW(0, (LONG) initial_count, (LONG) CATALYST_INT_MAX, 0);
+    HANDLE handle = CreateSemaphoreW(0, (::LONG) initial_count, (::LONG) CATALYST_INT_MAX, 0);
     if (handle == 0) return RESULT(cattr_win32_status(GetLastError()), 0, 0x03, 0);
     *state = (POINTERW) handle;
     return RESULT(STATUS_CODE_SUCCESS, 0, 0x05, 0);
