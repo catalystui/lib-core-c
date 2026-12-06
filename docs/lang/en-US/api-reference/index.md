@@ -19,3 +19,4 @@ Reference documentation for the public APIs of CatalystUI Core.
 | [CATTRLIB](cattrlib/index.md) | Events, processes, threads, mutexes, semaphores, monitors, and bounded dispatch. |
 | [CATOOLIB](catoolib/index.md) | Addressable objects, members, fields, methods, properties, structures, classes, and interfaces. |
 | [CATDBLIB](catdblib/index.md) | Bounded diagnostic traces of operation Results. |
+| [CATMALIB](catmalib/index.md) | Optional binary64 ranges, vectors, and angles. |

@@ -127,6 +127,8 @@ Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmeti
 
 </div>
 
+[CATMALIB](api-reference/catmalib/index.md) is an opt-in binary64 utility for ranges, vectors, and angles.
+
 ## Getting Started
 
 You'll need Git, **CMake 4.3 or later**, and a C/C++ toolchain for your target.

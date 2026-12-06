@@ -44,6 +44,7 @@ The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 an
 | [CATTRLIB](include/cattrlib.h) | `cattr` | Events, processes, threads, mutexes, semaphores, monitors, and bounded dispatch. |
 | [CATOOLIB](include/catoolib.h) | `catoo` | Members, objects, fields, methods, properties, structures, classes, and interfaces. |
 | [CATDBLIB](include/catdblib.h) | `catdb` | Bounded diagnostic traces of operation Results. |
+| [CATMALIB](include/catmalib.h) | `catma` | Optional binary64 ranges, vector operations, and angles. |
 
 Each module provides a C header (`.h`) and a C++ wrapper (`.hpp`) in [include/](include/). The eight compiled libraries are available as static and shared targets. CATTRLIB is built on Windows, macOS, and Linux; CATMMLIB provides native allocation backends for the same platforms.
 

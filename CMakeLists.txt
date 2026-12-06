@@ -65,6 +65,22 @@ configure_target(
 target_link_libraries(catcvlib_shared PRIVATE catmmlib_shared)
 target_link_libraries(catcvlib_static PRIVATE catmmlib_static)
 
+option(CATALYST_CORE_BUILD_MATH "Build the optional binary64 Core math library" OFF)
+if(CATALYST_CORE_BUILD_MATH)
+    add_library(catmalib_shared SHARED)
+    add_library(catmalib_static STATIC)
+    configure_target(
+        NAME catma
+        TARGETS catmalib_shared catmalib_static
+        SOURCES src/catmalib.cpp
+    )
+    target_compile_definitions(catmalib_shared PRIVATE CATMALIB_EXPORTS INTERFACE CATMALIB_USE_DLL)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(catmalib_shared PRIVATE m)
+        target_link_libraries(catmalib_static PRIVATE m)
+    endif()
+endif()
+
 # catrllib
 add_library(catrllib_shared SHARED)
 add_library(catrllib_static STATIC)
@@ -200,6 +216,10 @@ if(TARGET cattrlib_static)
     if(CATALYST_CORE_BUILD_TESTS)
         list(APPEND CATALYST_RELEASE_EXECUTABLES test_cattrlib perf_cattrlib)
     endif()
+endif()
+
+if(TARGET catmalib_static)
+    list(APPEND CATALYST_RELEASE_LIBRARIES catmalib_shared catmalib_static)
 endif()
 
 # Export the same stable target names for source and installed consumption.
