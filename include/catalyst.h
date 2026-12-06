@@ -193,6 +193,8 @@ enum {
     CATALYST_STATUS_CODE_SUCCESS      = 0x00,
     /* Operation succeeded without performing an action. */
     CATALYST_STATUS_CODE_SUCCESS_NOOP = 0x01,
+    /* Operation completed successfully and produced a valid empty value. */
+    CATALYST_STATUS_CODE_SUCCESS_EMPTY = 0x02,
 
     /* Operation completed with an unexpected or undesirable result. */
     CATALYST_STATUS_CODE_WARNING            = 0x40,

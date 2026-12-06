@@ -65,6 +65,31 @@ configure_target(
 target_link_libraries(catcvlib_shared PRIVATE catmmlib_shared)
 target_link_libraries(catcvlib_static PRIVATE catmmlib_static)
 
+# catsilib
+if(TARGET_PLATFORM_DARWIN)
+    set(CATSILIB_PLATFORM_SOURCE src/catsilib.darwin.mm)
+elseif(TARGET_PLATFORM_WIN32)
+    set(CATSILIB_PLATFORM_SOURCE src/catsilib.win32.cpp)
+elseif(TARGET_PLATFORM_LINUX)
+    set(CATSILIB_PLATFORM_SOURCE src/catsilib.linux.cpp)
+endif()
+
+add_library(catsilib_shared SHARED)
+add_library(catsilib_static STATIC)
+configure_target(
+    NAME catsi
+    TARGETS catsilib_shared catsilib_static
+    SOURCES src/catsilib.cpp src/catsilib.internal.hpp ${CATSILIB_PLATFORM_SOURCE}
+)
+set_target_properties(catsilib_shared PROPERTIES CXX_VISIBILITY_PRESET hidden OBJCXX_VISIBILITY_PRESET hidden)
+target_compile_definitions(catsilib_shared PRIVATE CATSILIB_EXPORTS INTERFACE CATSILIB_USE_DLL)
+foreach(KIND shared static)
+    target_link_libraries(catsilib_${KIND} PRIVATE cattelib_${KIND} catmmlib_${KIND})
+    if(TARGET_PLATFORM_WIN32)
+        target_link_libraries(catsilib_${KIND} PRIVATE catcvlib_${KIND} advapi32)
+    endif()
+endforeach()
+
 # catrllib
 add_library(catrllib_shared SHARED)
 add_library(catrllib_static STATIC)
@@ -163,6 +188,7 @@ if(CATALYST_CORE_BUILD_TESTS)
 
     # Test sources are discovered above; add the corresponding modules for their companion tests.
     target_link_libraries(test_catcvlib PRIVATE catcvlib_static)
+    target_link_libraries(test_catsilib PRIVATE catsilib_static catmmlib_static)
     target_link_libraries(perf_catcvlib PRIVATE catcvlib_static)
     target_link_libraries(test_catmmlib PRIVATE catmmlib_static)
     target_link_libraries(perf_catmmlib PRIVATE catmmlib_static)
@@ -185,6 +211,7 @@ set(CATALYST_RELEASE_LIBRARIES
     cattelib_shared cattelib_static
     catmmlib_shared catmmlib_static
     catcvlib_shared catcvlib_static
+    catsilib_shared catsilib_static
     catrllib_shared catrllib_static
     catstlib_shared catstlib_static
     catoolib_shared catoolib_static
@@ -192,7 +219,7 @@ set(CATALYST_RELEASE_LIBRARIES
 )
 set(CATALYST_RELEASE_EXECUTABLES)
 if(CATALYST_CORE_BUILD_TESTS)
-    set(CATALYST_RELEASE_EXECUTABLES test_catcvlib perf_catcvlib test_cattelib test_catmmlib test_catrllib perf_cattelib perf_catmmlib perf_catrllib test_catoolib perf_catoolib test_catstlib perf_catstlib test_catdblib perf_catdblib)
+    set(CATALYST_RELEASE_EXECUTABLES test_catcvlib perf_catcvlib test_catsilib test_cattelib test_catmmlib test_catrllib perf_cattelib perf_catmmlib perf_catrllib test_catoolib perf_catoolib test_catstlib perf_catstlib test_catdblib perf_catdblib)
 endif()
 
 if(TARGET cattrlib_static)
@@ -261,8 +288,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang|MSVC)$")
                 continue()
             endif()
             # CheckIPOSupported does not probe Objective-C++; require the same
-            # toolchain and CMake's Objective-C++ IPO support for CATMMLIB.
-            if(TARGET_PLATFORM_DARWIN AND TARGET_NAME MATCHES "^catmmlib_" AND
+            # toolchain and CMake's Objective-C++ IPO support for the Darwin sources.
+            if(TARGET_PLATFORM_DARWIN AND TARGET_NAME MATCHES "^(catmmlib|catsilib)_" AND
                (NOT CMAKE_OBJCXX_COMPILER_ID STREQUAL CMAKE_CXX_COMPILER_ID OR
                 NOT CMAKE_OBJCXX_COMPILER_VERSION STREQUAL CMAKE_CXX_COMPILER_VERSION OR
                 NOT CMAKE_OBJCXX_COMPILE_OPTIONS_IPO))

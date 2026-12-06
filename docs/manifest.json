@@ -38,6 +38,11 @@
                     "alignment": "block"
                 },
                 {
+                    "title": "CATSILIB",
+                    "path": "/api-reference/catsilib",
+                    "alignment": "block"
+                },
+                {
                     "title": "CATRLLIB",
                     "path": "/api-reference/catrllib",
                     "alignment": "block"

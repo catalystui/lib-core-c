@@ -705,6 +705,7 @@ C constants use the prefix `CATALYST_STATUS_CODE_`; corresponding C++ constants 
 | --- | --- | --- | --- |
 | `CATALYST_STATUS_CODE_SUCCESS` | `0x00` | Operation completed successfully. | — |
 | `CATALYST_STATUS_CODE_SUCCESS_NOOP` | `0x01` | Operation completed successfully without performing an action. | — |
+| `CATALYST_STATUS_CODE_SUCCESS_EMPTY` | `0x02` | Operation completed successfully and produced a valid, non-null empty value. | — |
 
 #### Warning
 
