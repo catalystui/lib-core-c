@@ -50,7 +50,7 @@ Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmeti
 **[CATALYST](api-reference/catalyst/index.md)**
 
 <p style="margin:0 0 0.85rem;max-width:20rem;">Foundational types and operation results.</p>
-<small style="opacity:0.8;margin-top:auto;">Header-only</small>
+<small style="opacity:0.8;margin-top:auto;">Headers and compiled system identification</small>
 </div>
 
 <div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 19%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 3%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">
@@ -157,6 +157,7 @@ Core provides the same namespaced CMake targets when built from source or instal
 | Module | Static | Shared |
 | --- | --- | --- |
 | CATALYST (headers only) | `Catalyst::catalyst` | `Catalyst::catalyst` |
+| CATALYST (system identification) | `Catalyst::catalyst_static` | `Catalyst::catalyst_shared` |
 | CATTELIB | `Catalyst::catte_static` | `Catalyst::catte_shared` |
 | CATMMLIB | `Catalyst::catmm_static` | `Catalyst::catmm_shared` |
 | CATCVLIB | `Catalyst::catcv_static` | `Catalyst::catcv_shared` |

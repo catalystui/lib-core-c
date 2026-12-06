@@ -181,7 +181,33 @@ if(CATALYST_CORE_BUILD_TESTS)
 endif()
 
 # Release optimization is local to Core; preserve Debug and the selected target ISA.
+# Compiled system identification, separate from the existing header-only target.
+if(TARGET_PLATFORM_DARWIN)
+    set(CATALYST_IDENTITY_PLATFORM_SOURCE src/catalyst.darwin.mm)
+elseif(TARGET_PLATFORM_WIN32)
+    set(CATALYST_IDENTITY_PLATFORM_SOURCE src/catalyst.win32.cpp)
+elseif(TARGET_PLATFORM_LINUX)
+    set(CATALYST_IDENTITY_PLATFORM_SOURCE src/catalyst.linux.cpp)
+endif()
+
+add_library(catalystlib_shared SHARED)
+add_library(catalystlib_static STATIC)
+configure_target(
+    NAME catalyst
+    TARGETS catalystlib_shared catalystlib_static
+    SOURCES src/catalyst.cpp src/catalyst.internal.hpp ${CATALYST_IDENTITY_PLATFORM_SOURCE}
+)
+set_target_properties(catalystlib_shared PROPERTIES CXX_VISIBILITY_PRESET hidden)
+target_compile_definitions(catalystlib_shared PRIVATE CATALYST_EXPORTS INTERFACE CATALYST_USE_DLL)
+foreach(KIND shared static)
+    target_link_libraries(catalystlib_${KIND} PRIVATE cattelib_${KIND} catmmlib_${KIND})
+    if(TARGET_PLATFORM_WIN32)
+        target_link_libraries(catalystlib_${KIND} PRIVATE catcvlib_${KIND} advapi32)
+    endif()
+endforeach()
+
 set(CATALYST_RELEASE_LIBRARIES
+    catalystlib_shared catalystlib_static
     cattelib_shared cattelib_static
     catmmlib_shared catmmlib_static
     catcvlib_shared catcvlib_static
@@ -262,7 +288,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang|MSVC)$")
             endif()
             # CheckIPOSupported does not probe Objective-C++; require the same
             # toolchain and CMake's Objective-C++ IPO support for CATMMLIB.
-            if(TARGET_PLATFORM_DARWIN AND TARGET_NAME MATCHES "^catmmlib_" AND
+            if(TARGET_PLATFORM_DARWIN AND TARGET_NAME MATCHES "^(catmmlib|catalystlib)_" AND
                (NOT CMAKE_OBJCXX_COMPILER_ID STREQUAL CMAKE_CXX_COMPILER_ID OR
                 NOT CMAKE_OBJCXX_COMPILER_VERSION STREQUAL CMAKE_CXX_COMPILER_VERSION OR
                 NOT CMAKE_OBJCXX_COMPILE_OPTIONS_IPO))

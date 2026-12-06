@@ -260,4 +260,59 @@ typedef struct CATALYST_RESULT {
 typedef char CATALYST_requires_result_layout[(sizeof(CATALYST_RESULT) == 4) ? 1 : -1];
 
 
+
+/* -------------------------------------------------------------------------------------------------
+ * C API :: SYSTEM IDENTIFICATION
+ * ------------------------------------------------------------------------------------------------- */
+
+#if TARGET_PLATFORM_WIN32 && defined(CATALYST_EXPORTS)
+    #define CATALYST_API __declspec(dllexport)
+#elif TARGET_PLATFORM_WIN32 && defined(CATALYST_USE_DLL)
+    #define CATALYST_API __declspec(dllimport)
+#elif !TARGET_PLATFORM_WIN32 && (defined(__GNUC__) || defined(__clang__))
+    #define CATALYST_API __attribute__((visibility("default")))
+#else
+    #define CATALYST_API
+#endif
+
+/** The operating system family of the compiled target. */
+typedef CATALYST_BYTE CATALYST_SYSTEM;
+#define CATALYST_SYSTEM_UNKNOWN     0x00
+#define CATALYST_SYSTEM_WINDOWS     0x01
+#define CATALYST_SYSTEM_DARWIN      0x02
+#define CATALYST_SYSTEM_LINUX       0x03
+#define CATALYST_SYSTEM_UNSUPPORTED 0xFF
+
+/** The instruction-set architecture of the compiled target. */
+typedef CATALYST_BYTE CATALYST_ARCHITECTURE;
+#define CATALYST_ARCHITECTURE_UNKNOWN     0x00
+#define CATALYST_ARCHITECTURE_X86         0x01
+#define CATALYST_ARCHITECTURE_X64         0x02
+#define CATALYST_ARCHITECTURE_ARM         0x03
+#define CATALYST_ARCHITECTURE_ARM64       0x04
+#define CATALYST_ARCHITECTURE_UNSUPPORTED 0xFF
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** Get the operating system family of the compiled target. */
+CATALYST_API CATALYST_SYSTEM cat_system_get_type(void);
+
+/** Get the instruction-set architecture of the compiled target. */
+CATALYST_API CATALYST_ARCHITECTURE cat_system_get_architecture(void);
+
+/** Retrieve the operating system name of the compiled target. */
+CATALYST_API CATALYST_RESULT cat_system_get_name(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required);
+
+/** Retrieve the running system version, using the distribution version on Linux. */
+CATALYST_API CATALYST_RESULT cat_system_get_version(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required);
+
+/** Retrieve the running system's distribution name. */
+CATALYST_API CATALYST_RESULT cat_system_get_distribution(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required);
+
+#ifdef __cplusplus
+}
+#endif
+
 #endif /* CATALYST_H */

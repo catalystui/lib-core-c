@@ -10,7 +10,7 @@ Reference documentation for the public APIs of CatalystUI Core.
 
 | Module | Description |
 | --- | --- |
-| [CATALYST](catalyst/index.md) | Foundational numeric types, text representations, and operation results. |
+| [CATALYST](catalyst/index.md) | Foundational numeric types, text representations, operation results, and system identification. |
 | [CATTELIB](cattelib/index.md) | Text encoding, decoding, string length, and conversion. |
 | [CATMMLIB](catmmlib/index.md) | Memory allocation, resizing, and byte operations. |
 | [CATCVLIB](catcvlib/index.md) | Invariant numeric parsing, formatting, hexadecimal, and Base64. |

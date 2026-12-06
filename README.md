@@ -35,7 +35,7 @@ The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 an
 
 | Module | Linker name | Description |
 | --- | --- | --- |
-| [CATALYST](include/catalyst.h) | Header-only | Foundational numeric types, text representations, and operation results. |
+| [CATALYST](include/catalyst.h) | Header-only and `catalyst` | Foundational numeric types, text representations, operation results, and compiled system identification. |
 | [CATTELIB](include/cattelib.h) | `catte` | ASCII, CP1252, UTF-8, and UTF-16LE encoding, decoding, length calculation, and conversion. |
 | [CATMMLIB](include/catmmlib.h) | `catmm` | Memory representations, native allocation, managed heap allocation, resizing, release, and byte operations. |
 | [CATCVLIB](include/catcvlib.h) | `catcv` | Invariant numeric formatting and parsing, hexadecimal, and Base64. |
@@ -101,7 +101,8 @@ Core provides the same namespaced CMake targets when built from source or instal
 
 | Module | Static target | Shared target |
 | --- | --- | --- |
-| CATALYST | `Catalyst::catalyst` (header-only) | — |
+| CATALYST (headers) | `Catalyst::catalyst` (header-only) | — |
+| CATALYST (system identification) | `Catalyst::catalyst_static` | `Catalyst::catalyst_shared` |
 | CATTELIB | `Catalyst::catte_static` | `Catalyst::catte_shared` |
 | CATMMLIB | `Catalyst::catmm_static` | `Catalyst::catmm_shared` |
 | CATCVLIB | `Catalyst::catcv_static` | `Catalyst::catcv_shared` |
