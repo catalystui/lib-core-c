@@ -50,7 +50,7 @@ Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmeti
 **[CATALYST](api-reference/catalyst/index.md)**
 
 <p style="margin:0 0 0.85rem;max-width:20rem;">Foundational types and operation results.</p>
-<small style="opacity:0.8;margin-top:auto;">Headers and compiled system identification</small>
+<small style="opacity:0.8;margin-top:auto;">Header-only</small>
 </div>
 
 <div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 19%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 3%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">
@@ -78,6 +78,15 @@ Core targets C90 with C++98-compatible wrappers and a minimum of 8-bit arithmeti
 
 <p style="margin:0 0 0.85rem;max-width:20rem;">Convert numbers and binary data to and from invariant UTF-8.</p>
 <small style="opacity:0.8;margin-top:auto;">Link: <code>catcv</code></small>
+</div>
+
+<div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 19%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 3%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">
+<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block;width:32px;height:32px;margin:0.15rem auto 0.8rem;opacity:0.9;"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/></svg>
+
+**[CATSILIB](api-reference/catsilib/index.md)**
+
+<p style="margin:0 0 0.85rem;max-width:20rem;">Target and runtime system identification.</p>
+<small style="opacity:0.8;margin-top:auto;">Link: <code>catsi</code></small>
 </div>
 
 <div style="flex:1 1 calc(50% - 0.5rem);min-width:min(100%, 15rem);box-sizing:border-box;padding:1.2rem;border:1px solid color-mix(in srgb, currentColor 22%, transparent);border-radius:12px;background:color-mix(in srgb, currentColor 4%, transparent);display:flex;flex-direction:column;align-items:center;text-align:center;">
@@ -157,10 +166,10 @@ Core provides the same namespaced CMake targets when built from source or instal
 | Module | Static | Shared |
 | --- | --- | --- |
 | CATALYST (headers only) | `Catalyst::catalyst` | `Catalyst::catalyst` |
-| CATALYST (system identification) | `Catalyst::catalyst_static` | `Catalyst::catalyst_shared` |
 | CATTELIB | `Catalyst::catte_static` | `Catalyst::catte_shared` |
 | CATMMLIB | `Catalyst::catmm_static` | `Catalyst::catmm_shared` |
 | CATCVLIB | `Catalyst::catcv_static` | `Catalyst::catcv_shared` |
+| CATSILIB | `Catalyst::catsi_static` | `Catalyst::catsi_shared` |
 | CATRLLIB | `Catalyst::catrl_static` | `Catalyst::catrl_shared` |
 | CATSTLIB | `Catalyst::catst_static` | `Catalyst::catst_shared` |
 | CATTRLIB (where implemented) | `Catalyst::cattr_static` | `Catalyst::cattr_shared` |

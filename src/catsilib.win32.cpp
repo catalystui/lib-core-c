@@ -1,4 +1,4 @@
-#include "catalyst.internal.hpp"
+#include "catsilib.internal.hpp"
 #include "cattelib.h"
 #include "catcvlib.h"
 
@@ -81,23 +81,23 @@ static CATALYST_RESULT system_id_copy_wide(SYSTEM_ID_FIELD field, const WCHAR* v
  * ------------------------------------------------------------------------------------------------- */
 
 /* RtlGetVersion reports the running NT version independently of application manifests. */
-static STATUS_CODE system_id_version(OSVERSIONINFOEXW* version) {
+static RESULT system_id_version(SYSTEM_ID_FIELD field, OSVERSIONINFOEXW* version) {
     typedef ::LONG (WINAPI *VersionFunction)(OSVERSIONINFOW*);
     HMODULE module = GetModuleHandleW(L"ntdll.dll");
-    if (module == 0) return STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED;
+    if (module == 0) return RESULT(STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED, field, 0x50, 0);
     VersionFunction function = (VersionFunction) GetProcAddress(module, "RtlGetVersion");
-    if (function == 0) return STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED;
+    if (function == 0) return RESULT(STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED, field, 0x59, 0);
     catmm_fill(version, 0, (NUINT) sizeof(*version));
     version->dwOSVersionInfoSize = sizeof(*version);
-    return function((OSVERSIONINFOW*) version) == 0 ? STATUS_CODE_SUCCESS : STATUS_CODE_ERROR_IO_ERROR;
+    if (function((OSVERSIONINFOW*) version) != 0) return RESULT(STATUS_CODE_ERROR_IO_ERROR, field, 0x5A, 0);
+    return RESULT(STATUS_CODE_SUCCESS, field, 0x5B, 0);
 }
 
 static CATALYST_RESULT system_id_kernel_version(SYSTEM_ID_FIELD field, UTF8W output, NUINT capacity, NUINT* required) {
     OSVERSIONINFOEXW version;
-    STATUS_CODE status = system_id_version(&version);
-    if (status != STATUS_CODE_SUCCESS) {
-        return RESULT(status, (CONTEXT_CODE) field, 0x50, 0);
-    }
+    RESULT queried = system_id_version(field, &version);
+    if (!status_code_is_success(queried.status)) return queried;
+
     const catalyst::UINT components[] = { (catalyst::UINT) version.dwMajorVersion, (catalyst::UINT) version.dwMinorVersion, (catalyst::UINT) version.dwBuildNumber };
     UTF8_CODE_UNIT value[33]; /* Three 32-bit unsigned values, two separators, terminator. */
     NUINT used = 0;
@@ -108,68 +108,75 @@ static CATALYST_RESULT system_id_kernel_version(SYSTEM_ID_FIELD field, UTF8W out
         while (value[used] != 0) ++used;
         if (i != (NUINT) 2) value[used++] = '.';
     }
-    return system_id_copy(field, value, output, capacity, required);
+    return system_id_copy_output(field, value, used + (NUINT) 1, output, capacity, required);
+}
+
+/* The open key remains owned by the caller; any allocated buffer is returned for cleanup. */
+static RESULT system_id_read_product(SYSTEM_ID_FIELD field, HKEY key, WCHAR* local, NUINT local_capacity, WCHAR** value, DWORD* bytes, CATMMLIB_POINTERW* storage) {
+    const WCHAR* name = L"ProductName";
+    DWORD type = 0;
+    ::LONG error = RegQueryValueExW(key, name, 0, &type, 0, bytes);
+    if (error != ERROR_SUCCESS) return RESULT(system_id_win32_status((DWORD) error), field, 0x52, 0);
+    if (type != REG_SZ || *bytes == 0 || *bytes % sizeof(WCHAR) != 0) {
+        return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, field, 0x53, 0);
+    }
+    if ((NUINT) *bytes > CATALYST_NUINT_MAX - (NUINT) sizeof(WCHAR)) {
+        return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, field, 0x54, 0);
+    }
+
+    DWORD allocated = *bytes;
+    NUINT extent = (NUINT) allocated + (NUINT) sizeof(WCHAR);
+    *value = local;
+    if (extent > local_capacity) {
+        RESULT allocation = catmm_alloc(storage, extent);
+        if (!status_code_is_success(allocation.status)) return RESULT(allocation.status, field, 0x55, allocation.detail);
+        *value = (WCHAR*) *storage;
+    }
+    error = RegQueryValueExW(key, name, 0, &type, (::BYTE*) *value, bytes);
+    if (error != ERROR_SUCCESS) return RESULT(system_id_win32_status((DWORD) error), field, 0x56, 0);
+    if (type != REG_SZ || *bytes == 0 || *bytes > allocated || *bytes % sizeof(WCHAR) != 0) {
+        return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, field, 0x57, 0);
+    }
+    return RESULT(STATUS_CODE_SUCCESS, field, 0x5C, 0);
+}
+
+/* The registry extent is valid and writable with room for an extra terminator. */
+static RESULT system_id_product_name(SYSTEM_ID_FIELD field, WCHAR* value, NUINT units, UTF8W output, NUINT capacity, NUINT* required) {
+    value[units] = 0; /* REG_SZ values can lack a terminator. */
+    NUINT length = 0;
+    while (length < units && value[length] != 0) ++length;
+    if (length < units && length + (NUINT) 1 != units) {
+        return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, field, 0x5F, 0);
+    }
+
+    /* Windows 11 can retain the Windows 10 ProductName. */
+    if (length >= (NUINT) 10 && catmm_equals(value, L"Windows 10", (NUINT) 10 * (NUINT) sizeof(WCHAR))) {
+        OSVERSIONINFOEXW version;
+        RESULT queried = system_id_version(field, &version);
+        if (!status_code_is_success(queried.status)) return queried;
+        if (version.wProductType == VER_NT_WORKSTATION && version.dwMajorVersion == 10 && version.dwBuildNumber >= 22000) {
+            value[9] = L'1';
+        }
+    }
+    return system_id_copy_wide(field, value, output, capacity, required);
 }
 
 static CATALYST_RESULT system_id_registry(SYSTEM_ID_FIELD field, UTF8W output, NUINT capacity, NUINT* required) {
-    CONTEXT_CODE context = (CONTEXT_CODE) field;
-    HKEY key = 0;
+    HKEY key;
     ::LONG error = RegOpenKeyExW(system_id_registry_root(), L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key);
-    if (error != ERROR_SUCCESS) return RESULT(system_id_win32_status((DWORD) error), context, 0x51, 0);
+    if (error != ERROR_SUCCESS) return RESULT(system_id_win32_status((DWORD) error), field, 0x51, 0);
 
-    const WCHAR* name = L"ProductName";
-    DWORD type = 0;
-    DWORD bytes = 0;
-    error = RegQueryValueExW(key, name, 0, &type, 0, &bytes);
-    if (error != ERROR_SUCCESS) {
-        RegCloseKey(key);
-        return RESULT(system_id_win32_status((DWORD) error), context, 0x52, 0);
-    }
-    if (type != REG_SZ || bytes == 0 || bytes % sizeof(WCHAR) != 0) {
-        RegCloseKey(key);
-        return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, context, 0x53, 0);
-    }
-    if ((SIZE_T) bytes > (SIZE_T) -1 - sizeof(WCHAR)) {
-        RegCloseKey(key);
-        return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, context, 0x54, 0);
-    }
-    DWORD allocated = bytes;
     WCHAR local[256];
-    WCHAR* value = local;
+    WCHAR* value;
+    DWORD bytes = 0;
     CATMMLIB_POINTERW storage = 0;
-    if ((SIZE_T) bytes + sizeof(WCHAR) > sizeof(local)) {
-        RESULT allocation = catmm_alloc(&storage, (NUINT) ((SIZE_T) bytes + sizeof(WCHAR)));
-        if (!status_code_is_success(allocation.status)) {
-            RegCloseKey(key);
-            return RESULT(allocation.status, context, 0x55, allocation.detail);
-        }
-        value = (WCHAR*) storage;
-    }
-    error = RegQueryValueExW(key, name, 0, &type, (::BYTE*) value, &bytes);
+    RESULT result = system_id_read_product(field, key, local, (NUINT) sizeof(local), &value, &bytes, &storage);
     ::LONG closeError = RegCloseKey(key);
-    RESULT result;
-    if (error != ERROR_SUCCESS || closeError != ERROR_SUCCESS) {
-        result = RESULT(system_id_win32_status((DWORD) (error != ERROR_SUCCESS ? error : closeError)), context, 0x56, 0);
-    } else if (type != REG_SZ || bytes > allocated || bytes % sizeof(WCHAR) != 0) {
-        result = RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, context, 0x57, 0);
-    } else {
-        SIZE_T units = bytes / sizeof(WCHAR);
-        value[units] = 0; /* Registry strings are not guaranteed terminated. */
-        SIZE_T i = 0;
-        while (i < units && value[i] != 0) ++i;
-        if (i < units && i + 1 != units) {
-            result = RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, context, 0x5F, 0);
+    if (status_code_is_success(result.status)) {
+        if (closeError != ERROR_SUCCESS) {
+            result = RESULT(system_id_win32_status((DWORD) closeError), field, 0x58, 0);
         } else {
-            if (field == SYSTEM_ID_FIELD_DISTRIBUTION) {
-                /* Windows 11 can retain the Windows 10 ProductName. */
-                OSVERSIONINFOEXW version;
-                if (i >= 10 && catmm_equals(value, L"Windows 10", (NUINT) (10 * sizeof(WCHAR))) &&
-                    system_id_version(&version) == STATUS_CODE_SUCCESS && version.wProductType == VER_NT_WORKSTATION &&
-                    version.dwMajorVersion == 10 && version.dwBuildNumber >= 22000) {
-                    value[9] = L'1';
-                }
-            }
-            result = system_id_copy_wide(field, value, output, capacity, required);
+            result = system_id_product_name(field, value, (NUINT) bytes / (NUINT) sizeof(WCHAR), output, capacity, required);
         }
     }
     return system_id_release(storage, result, 0x60, required);

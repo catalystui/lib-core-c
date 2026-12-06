@@ -216,44 +216,5 @@ struct RESULT : public ::CATALYST_RESULT {
 #endif
 };
 
-
-/* -------------------------------------------------------------------------------------------------
- * C++ API :: SYSTEM IDENTIFICATION
- * ------------------------------------------------------------------------------------------------- */
-
-typedef ::CATALYST_SYSTEM SYSTEM;
-typedef ::CATALYST_ARCHITECTURE ARCHITECTURE;
-static const SYSTEM SYSTEM_UNKNOWN = CATALYST_SYSTEM_UNKNOWN;
-static const SYSTEM SYSTEM_WINDOWS = CATALYST_SYSTEM_WINDOWS;
-static const SYSTEM SYSTEM_DARWIN = CATALYST_SYSTEM_DARWIN;
-static const SYSTEM SYSTEM_LINUX = CATALYST_SYSTEM_LINUX;
-static const SYSTEM SYSTEM_UNSUPPORTED = CATALYST_SYSTEM_UNSUPPORTED;
-static const ARCHITECTURE ARCHITECTURE_UNKNOWN = CATALYST_ARCHITECTURE_UNKNOWN;
-static const ARCHITECTURE ARCHITECTURE_X86 = CATALYST_ARCHITECTURE_X86;
-static const ARCHITECTURE ARCHITECTURE_X64 = CATALYST_ARCHITECTURE_X64;
-static const ARCHITECTURE ARCHITECTURE_ARM = CATALYST_ARCHITECTURE_ARM;
-static const ARCHITECTURE ARCHITECTURE_ARM64 = CATALYST_ARCHITECTURE_ARM64;
-static const ARCHITECTURE ARCHITECTURE_UNSUPPORTED = CATALYST_ARCHITECTURE_UNSUPPORTED;
-
-inline SYSTEM system_get_type(void) {
-    return cat_system_get_type();
-}
-
-inline ARCHITECTURE system_get_architecture(void) {
-    return cat_system_get_architecture();
-}
-
-inline RESULT system_get_name(UTF8W output, NUINT capacity, NUINT* required) {
-    return cat_system_get_name(output, capacity, required);
-}
-
-inline RESULT system_get_version(UTF8W output, NUINT capacity, NUINT* required) {
-    return cat_system_get_version(output, capacity, required);
-}
-
-inline RESULT system_get_distribution(UTF8W output, NUINT capacity, NUINT* required) {
-    return cat_system_get_distribution(output, capacity, required);
-}
-
 } /* namespace catalyst */
 #endif /* CATALYST_HPP */
