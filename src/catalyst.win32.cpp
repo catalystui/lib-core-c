@@ -7,6 +7,11 @@
 #endif
 #include <windows.h>
 
+// MinGW expands predefined registry handles using the unqualified Win32 LONG.
+static HKEY system_id_registry_root(void) {
+    return HKEY_LOCAL_MACHINE;
+}
+
 using namespace catalyst;
 
 static STATUS_CODE system_id_win32_status(DWORD error) {
@@ -109,7 +114,7 @@ static CATALYST_RESULT system_id_kernel_version(SYSTEM_ID_FIELD field, UTF8W out
 static CATALYST_RESULT system_id_registry(SYSTEM_ID_FIELD field, UTF8W output, NUINT capacity, NUINT* required) {
     CONTEXT_CODE context = (CONTEXT_CODE) field;
     HKEY key = 0;
-    ::LONG error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key);
+    ::LONG error = RegOpenKeyExW(system_id_registry_root(), L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key);
     if (error != ERROR_SUCCESS) return RESULT(system_id_win32_status((DWORD) error), context, 0x51, 0);
 
     const WCHAR* name = L"ProductName";
