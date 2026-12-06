@@ -23,9 +23,10 @@ STATUS_CODE system_id_errno_status(int error) {
 #if TARGET_PLATFORM_LINUX || TARGET_PLATFORM_DARWIN || TARGET_PLATFORM_WIN32
 CATALYST_RESULT system_id_prepare_output(SYSTEM_ID_FIELD field, NUINT length, UTF8W output, NUINT capacity, NUINT* required) {
     *required = length;
-    if (output == 0) return RESULT(STATUS_CODE_SUCCESS, field, 0x01, 0);
+    STATUS_CODE status = length == (NUINT) 1 ? STATUS_CODE_SUCCESS_EMPTY : STATUS_CODE_SUCCESS;
+    if (output == 0) return RESULT(status, field, 0x01, 0);
     if (capacity < length) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, field, 0x03, 0);
-    return RESULT(STATUS_CODE_SUCCESS, field, 0x02, 0);
+    return RESULT(status, field, 0x02, 0);
 }
 
 /* The source contains length readable UTF-8 units including its terminator. */
@@ -40,7 +41,9 @@ CATALYST_RESULT system_id_copy_output(SYSTEM_ID_FIELD field, UTF8 value, NUINT l
 #if TARGET_PLATFORM_LINUX || TARGET_PLATFORM_DARWIN
 /* The source has an accessible terminator, including when its UTF-8 is malformed. */
 CATALYST_RESULT system_id_copy(SYSTEM_ID_FIELD field, UTF8 value, UTF8W output, NUINT capacity, NUINT* required) {
-    if (*value == 0) return RESULT(STATUS_CODE_ERROR_NOT_FOUND, field, 0x06, 0);
+    if (*value == 0 && field != SYSTEM_ID_FIELD_RELEASE && field != SYSTEM_ID_FIELD_EDITION) {
+        return RESULT(STATUS_CODE_ERROR_NOT_FOUND, field, 0x06, 0);
+    }
     NUINT length = 0;
     while (value[length] != 0) {
         CODEPOINT codepoint;
@@ -85,11 +88,13 @@ CATSILIB_SYSTEM catsi_system_get_type(void) {
 CATSILIB_ARCHITECTURE catsi_system_get_architecture(void) {
 #if defined(_M_ARM64) || defined(_M_ARM64EC) || defined(__aarch64__) || defined(__arm64__)
     return CATSILIB_ARCHITECTURE_ARM64;
-#elif defined(_M_ARM) || defined(__arm__)
+#elif defined(_M_ARM) || defined(__arm__) || defined(__thumb__)
     return CATSILIB_ARCHITECTURE_ARM;
 #elif defined(_M_X64) || defined(__x86_64__)
     return CATSILIB_ARCHITECTURE_X64;
-#elif defined(_M_IX86) || defined(__i386__)
+#elif defined(_M_I86) || defined(__I86__) || defined(__IA16__)
+    return CATSILIB_ARCHITECTURE_I86;
+#elif defined(_M_IX86) || defined(__i386__) || defined(__386__)
     return CATSILIB_ARCHITECTURE_X86;
 #else
     return CATSILIB_ARCHITECTURE_UNSUPPORTED;
@@ -98,12 +103,10 @@ CATSILIB_ARCHITECTURE catsi_system_get_architecture(void) {
 
 CATALYST_RESULT catsi_system_get_name(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required) {
     *required = 0;
-#if TARGET_PLATFORM_WIN32
-    return system_id_copy_output(SYSTEM_ID_FIELD_NAME, (UTF8) "Windows NT", (NUINT) sizeof("Windows NT"), output, capacity, required);
-#elif TARGET_PLATFORM_DARWIN
-    return system_id_copy_output(SYSTEM_ID_FIELD_NAME, (UTF8) "Darwin", (NUINT) sizeof("Darwin"), output, capacity, required);
-#elif TARGET_PLATFORM_LINUX
-    return system_id_copy_output(SYSTEM_ID_FIELD_NAME, (UTF8) "Linux", (NUINT) sizeof("Linux"), output, capacity, required);
+#if TARGET_PLATFORM_DARWIN
+    return system_id_copy_output(SYSTEM_ID_FIELD_NAME, (UTF8) "macOS", (NUINT) sizeof("macOS"), output, capacity, required);
+#elif TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_LINUX
+    return system_id_platform_get(SYSTEM_ID_FIELD_NAME, output, capacity, required);
 #else
     return RESULT(STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED, SYSTEM_ID_FIELD_NAME, 0x04, 0);
 #endif
@@ -118,13 +121,22 @@ CATALYST_RESULT catsi_system_get_version(CATALYST_UTF8W output, CATALYST_NUINT c
 #endif
 }
 
-CATALYST_RESULT catsi_system_get_distribution(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required) {
+CATALYST_RESULT catsi_system_get_release(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required) {
     *required = 0;
-#if TARGET_PLATFORM_DARWIN
-    return system_id_copy_output(SYSTEM_ID_FIELD_DISTRIBUTION, (UTF8) "macOS", (NUINT) sizeof("macOS"), output, capacity, required);
-#elif TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_LINUX
-    return system_id_platform_get(SYSTEM_ID_FIELD_DISTRIBUTION, output, capacity, required);
+#if TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_DARWIN || TARGET_PLATFORM_LINUX
+    return system_id_platform_get(SYSTEM_ID_FIELD_RELEASE, output, capacity, required);
 #else
-    return RESULT(STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED, SYSTEM_ID_FIELD_DISTRIBUTION, 0x04, 0);
+    return RESULT(STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED, SYSTEM_ID_FIELD_RELEASE, 0x04, 0);
+#endif
+}
+
+CATALYST_RESULT catsi_system_get_edition(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required) {
+    *required = 0;
+#if TARGET_PLATFORM_WIN32 || TARGET_PLATFORM_LINUX
+    return system_id_platform_get(SYSTEM_ID_FIELD_EDITION, output, capacity, required);
+#else
+    (void) output;
+    (void) capacity;
+    return RESULT(STATUS_CODE_ERROR_SYSTEM_NOT_SUPPORTED, SYSTEM_ID_FIELD_EDITION, 0x04, 0);
 #endif
 }

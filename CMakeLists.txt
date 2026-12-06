@@ -81,7 +81,7 @@ configure_target(
     TARGETS catsilib_shared catsilib_static
     SOURCES src/catsilib.cpp src/catsilib.internal.hpp ${CATSILIB_PLATFORM_SOURCE}
 )
-set_target_properties(catsilib_shared PROPERTIES CXX_VISIBILITY_PRESET hidden)
+set_target_properties(catsilib_shared PROPERTIES CXX_VISIBILITY_PRESET hidden OBJCXX_VISIBILITY_PRESET hidden)
 target_compile_definitions(catsilib_shared PRIVATE CATSILIB_EXPORTS INTERFACE CATSILIB_USE_DLL)
 foreach(KIND shared static)
     target_link_libraries(catsilib_${KIND} PRIVATE cattelib_${KIND} catmmlib_${KIND})
@@ -188,6 +188,7 @@ if(CATALYST_CORE_BUILD_TESTS)
 
     # Test sources are discovered above; add the corresponding modules for their companion tests.
     target_link_libraries(test_catcvlib PRIVATE catcvlib_static)
+    target_link_libraries(test_catsilib PRIVATE catsilib_static catmmlib_static)
     target_link_libraries(perf_catcvlib PRIVATE catcvlib_static)
     target_link_libraries(test_catmmlib PRIVATE catmmlib_static)
     target_link_libraries(perf_catmmlib PRIVATE catmmlib_static)
@@ -218,7 +219,7 @@ set(CATALYST_RELEASE_LIBRARIES
 )
 set(CATALYST_RELEASE_EXECUTABLES)
 if(CATALYST_CORE_BUILD_TESTS)
-    set(CATALYST_RELEASE_EXECUTABLES test_catcvlib perf_catcvlib test_cattelib test_catmmlib test_catrllib perf_cattelib perf_catmmlib perf_catrllib test_catoolib perf_catoolib test_catstlib perf_catstlib test_catdblib perf_catdblib)
+    set(CATALYST_RELEASE_EXECUTABLES test_catcvlib perf_catcvlib test_catsilib test_cattelib test_catmmlib test_catrllib perf_cattelib perf_catmmlib perf_catrllib test_catoolib perf_catoolib test_catstlib perf_catstlib test_catdblib perf_catdblib)
 endif()
 
 if(TARGET cattrlib_static)

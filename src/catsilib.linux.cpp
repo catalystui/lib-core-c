@@ -1,3 +1,5 @@
+#include "cmakecfg.h"
+#if TARGET_PLATFORM_LINUX
 #if !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -91,8 +93,26 @@ static RESULT system_id_read_os_release(SYSTEM_ID_FIELD field, int file, NUINT l
 /* The writable file buffer contains length units and room for a terminator. */
 static RESULT system_id_find_os_release(SYSTEM_ID_FIELD field, UTF8W data, NUINT length, UTF8W output, NUINT capacity, NUINT* required) {
     data[length] = 0;
-    UTF8 key = field == SYSTEM_ID_FIELD_DISTRIBUTION ? (UTF8) "NAME" : (UTF8) "VERSION_ID";
-    NUINT keyLength = field == SYSTEM_ID_FIELD_DISTRIBUTION ? (NUINT) 4 : (NUINT) 10;
+    UTF8 key;
+    NUINT keyLength;
+    switch (field) {
+        case SYSTEM_ID_FIELD_NAME:
+            key = (UTF8) "NAME";
+            keyLength = (NUINT) sizeof("NAME") - (NUINT) 1;
+            break;
+        case SYSTEM_ID_FIELD_VERSION:
+            key = (UTF8) "VERSION_ID";
+            keyLength = (NUINT) sizeof("VERSION_ID") - (NUINT) 1;
+            break;
+        case SYSTEM_ID_FIELD_RELEASE:
+            key = (UTF8) "VERSION_CODENAME";
+            keyLength = (NUINT) sizeof("VERSION_CODENAME") - (NUINT) 1;
+            break;
+        default:
+            key = (UTF8) "VARIANT";
+            keyLength = (NUINT) sizeof("VARIANT") - (NUINT) 1;
+            break;
+    }
     UTF8W found = 0;
     NUINT begin = 0;
     while (begin < length) {
@@ -143,3 +163,4 @@ CATALYST_RESULT system_id_platform_get(SYSTEM_ID_FIELD field, UTF8W output, NUIN
     }
     return system_id_release(storage, result, 0x22, required);
 }
+#endif /* TARGET_PLATFORM_LINUX */

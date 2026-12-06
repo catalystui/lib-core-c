@@ -20,9 +20,10 @@
 typedef CATALYST_BYTE CATSILIB_SYSTEM;
 enum {
     CATSILIB_SYSTEM_UNKNOWN     = 0x00,
-    CATSILIB_SYSTEM_WINDOWS     = 0x01,
-    CATSILIB_SYSTEM_DARWIN      = 0x02,
-    CATSILIB_SYSTEM_LINUX       = 0x03,
+    CATSILIB_SYSTEM_DOS         = 0x01,
+    CATSILIB_SYSTEM_WINDOWS     = 0x02,
+    CATSILIB_SYSTEM_DARWIN      = 0x03,
+    CATSILIB_SYSTEM_LINUX       = 0x04,
     CATSILIB_SYSTEM_UNSUPPORTED = 0xFF
 };
 
@@ -30,10 +31,11 @@ enum {
 typedef CATALYST_BYTE CATSILIB_ARCHITECTURE;
 enum {
     CATSILIB_ARCHITECTURE_UNKNOWN     = 0x00,
-    CATSILIB_ARCHITECTURE_X86         = 0x01,
-    CATSILIB_ARCHITECTURE_X64         = 0x02,
-    CATSILIB_ARCHITECTURE_ARM         = 0x03,
-    CATSILIB_ARCHITECTURE_ARM64       = 0x04,
+    CATSILIB_ARCHITECTURE_I86         = 0x01,
+    CATSILIB_ARCHITECTURE_X86         = 0x02,
+    CATSILIB_ARCHITECTURE_X64         = 0x03,
+    CATSILIB_ARCHITECTURE_ARM         = 0x04,
+    CATSILIB_ARCHITECTURE_ARM64       = 0x05,
     CATSILIB_ARCHITECTURE_UNSUPPORTED = 0xFF
 };
 
@@ -47,14 +49,17 @@ CATSILIB_API CATSILIB_SYSTEM catsi_system_get_type(void);
 /** Get the instruction-set architecture of the compiled target. */
 CATSILIB_API CATSILIB_ARCHITECTURE catsi_system_get_architecture(void);
 
-/** Retrieve the operating system name of the compiled target. */
+/** Retrieve the operating system product name. */
 CATSILIB_API CATALYST_RESULT catsi_system_get_name(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required);
 
-/** Retrieve the running system version, using the distribution version on Linux. */
+/** Retrieve the Linux distribution version, Darwin kernel release, or Windows NT version. */
 CATSILIB_API CATALYST_RESULT catsi_system_get_version(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required);
 
-/** Retrieve the running system's distribution name. */
-CATSILIB_API CATALYST_RESULT catsi_system_get_distribution(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required);
+/** Retrieve the running system's release label. */
+CATSILIB_API CATALYST_RESULT catsi_system_get_release(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required);
+
+/** Retrieve the running system's edition or flavor. */
+CATSILIB_API CATALYST_RESULT catsi_system_get_edition(CATALYST_UTF8W output, CATALYST_NUINT capacity, CATALYST_NUINT* required);
 
 #ifdef __cplusplus
 }

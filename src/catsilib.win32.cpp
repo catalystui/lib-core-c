@@ -1,3 +1,5 @@
+#include "cmakecfg.h"
+#if TARGET_PLATFORM_WIN32
 #include "catsilib.internal.hpp"
 #include "cattelib.h"
 #include "catcvlib.h"
@@ -41,7 +43,7 @@ static RESULT system_id_decode_wide(const WCHAR* value, CODEPOINT* codepoint, NU
 }
 
 static CATALYST_RESULT system_id_copy_wide(SYSTEM_ID_FIELD field, const WCHAR* value, UTF8W output, NUINT capacity, NUINT* required) {
-    if (*value == 0) return RESULT(STATUS_CODE_ERROR_NOT_FOUND, field, 0x46, 0);
+    if (*value == 0 && field == SYSTEM_ID_FIELD_NAME) return RESULT(STATUS_CODE_ERROR_NOT_FOUND, field, 0x46, 0);
     const WCHAR* current = value;
     NUINT length = 1;
     while (*current != 0) {
@@ -112,12 +114,18 @@ static CATALYST_RESULT system_id_kernel_version(SYSTEM_ID_FIELD field, UTF8W out
 }
 
 /* The open key remains owned by the caller; any allocated buffer is returned for cleanup. */
-static RESULT system_id_read_product(SYSTEM_ID_FIELD field, HKEY key, WCHAR* local, NUINT local_capacity, WCHAR** value, DWORD* bytes, CATMMLIB_POINTERW* storage) {
-    const WCHAR* name = L"ProductName";
+static RESULT system_id_read_registry_text(SYSTEM_ID_FIELD field, HKEY key, WCHAR* local, NUINT local_capacity, WCHAR** value, DWORD* bytes, CATMMLIB_POINTERW* storage) {
+    const WCHAR* name = field == SYSTEM_ID_FIELD_RELEASE ? L"DisplayVersion" : L"ProductName";
     DWORD type = 0;
     ::LONG error = RegQueryValueExW(key, name, 0, &type, 0, bytes);
-    if (error != ERROR_SUCCESS) return RESULT(system_id_win32_status((DWORD) error), field, 0x52, 0);
-    if (type != REG_SZ || *bytes == 0 || *bytes % sizeof(WCHAR) != 0) {
+    if (error == ERROR_FILE_NOT_FOUND && field == SYSTEM_ID_FIELD_RELEASE) {
+        name = L"ReleaseId";
+        error = RegQueryValueExW(key, name, 0, &type, 0, bytes);
+        if (error != ERROR_SUCCESS) return RESULT(system_id_win32_status((DWORD) error), field, 0x62, 0);
+    } else if (error != ERROR_SUCCESS) {
+        return RESULT(system_id_win32_status((DWORD) error), field, 0x52, 0);
+    }
+    if (type != REG_SZ || (*bytes == 0 && field != SYSTEM_ID_FIELD_RELEASE) || *bytes % sizeof(WCHAR) != 0) {
         return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, field, 0x53, 0);
     }
     if ((NUINT) *bytes > CATALYST_NUINT_MAX - (NUINT) sizeof(WCHAR)) {
@@ -134,14 +142,50 @@ static RESULT system_id_read_product(SYSTEM_ID_FIELD field, HKEY key, WCHAR* loc
     }
     error = RegQueryValueExW(key, name, 0, &type, (::BYTE*) *value, bytes);
     if (error != ERROR_SUCCESS) return RESULT(system_id_win32_status((DWORD) error), field, 0x56, 0);
-    if (type != REG_SZ || *bytes == 0 || *bytes > allocated || *bytes % sizeof(WCHAR) != 0) {
+    if (type != REG_SZ || (*bytes == 0 && field != SYSTEM_ID_FIELD_RELEASE) || *bytes > allocated || *bytes % sizeof(WCHAR) != 0) {
         return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, field, 0x57, 0);
     }
     return RESULT(STATUS_CODE_SUCCESS, field, 0x5C, 0);
 }
 
+/* The product string is terminated; zero means its generation could not be identified. */
+static NUINT system_id_windows_name_length(NUINT length, const WCHAR* value) {
+    const NUINT prefix = (NUINT) 8;
+    if (length <= prefix || !catmm_equals(value, L"Windows ", prefix * (NUINT) sizeof(WCHAR))) return 0;
+
+    NUINT end = prefix;
+    if (length >= prefix + (NUINT) 7 && catmm_equals(value + prefix, L"Server ", (NUINT) 7 * (NUINT) sizeof(WCHAR))) {
+        end += (NUINT) 7;
+    }
+    NUINT generation = end;
+    while (end < length && value[end] != L' ') ++end;
+    if (generation == end) return 0;
+
+    /* Client generations are numeric or one of the named legacy versions. */
+    NUINT i = generation;
+    while (i < end && value[i] >= L'0' && value[i] <= L'9') ++i;
+    if (i > generation && i < end && value[i] == L'.') {
+        NUINT minor = ++i;
+        while (i < end && value[i] >= L'0' && value[i] <= L'9') ++i;
+        if (i == minor) return 0;
+    }
+    NUINT generationLength = end - generation;
+    if (i != end && (generation != prefix ||
+        !((generationLength == (NUINT) 2 && catmm_equals(value + generation, L"XP", (NUINT) 2 * (NUINT) sizeof(WCHAR))) ||
+          (generationLength == (NUINT) 5 && catmm_equals(value + generation, L"Vista", (NUINT) 5 * (NUINT) sizeof(WCHAR)))))) {
+        return 0;
+    }
+
+    /* R2 is part of the Windows Server generation. */
+    if (generation != prefix && length - end >= (NUINT) 3 && value[end + (NUINT) 1] == L'R' && value[end + (NUINT) 2] == L'2' &&
+        (length - end == (NUINT) 3 || value[end + (NUINT) 3] == L' ')) {
+        end += (NUINT) 3;
+    }
+    return end;
+}
+
 /* The registry extent is valid and writable with room for an extra terminator. */
-static RESULT system_id_product_name(SYSTEM_ID_FIELD field, WCHAR* value, NUINT units, UTF8W output, NUINT capacity, NUINT* required) {
+static RESULT system_id_copy_registry_text(SYSTEM_ID_FIELD field, WCHAR* value, NUINT units, UTF8W output, NUINT capacity, NUINT* required) {
     value[units] = 0; /* REG_SZ values can lack a terminator. */
     NUINT length = 0;
     while (length < units && value[length] != 0) ++length;
@@ -149,8 +193,17 @@ static RESULT system_id_product_name(SYSTEM_ID_FIELD field, WCHAR* value, NUINT 
         return RESULT(STATUS_CODE_ERROR_MALFORMED_INPUT, field, 0x5F, 0);
     }
 
+    if (field == SYSTEM_ID_FIELD_RELEASE) return system_id_copy_wide(field, value, output, capacity, required);
+
+    if (field == SYSTEM_ID_FIELD_EDITION) {
+        NUINT edition = system_id_windows_name_length(length, value);
+        if (edition == 0) return RESULT(STATUS_CODE_ERROR_NOT_FOUND, field, 0x61, 0);
+        while (edition < length && value[edition] == L' ') ++edition;
+        return system_id_copy_wide(field, value + edition, output, capacity, required);
+    }
+
     /* Windows 11 can retain the Windows 10 ProductName. */
-    if (length >= (NUINT) 10 && catmm_equals(value, L"Windows 10", (NUINT) 10 * (NUINT) sizeof(WCHAR))) {
+    if (length >= (NUINT) 10 && (length == (NUINT) 10 || value[10] == L' ') && catmm_equals(value, L"Windows 10", (NUINT) 10 * (NUINT) sizeof(WCHAR))) {
         OSVERSIONINFOEXW version;
         RESULT queried = system_id_version(field, &version);
         if (!status_code_is_success(queried.status)) return queried;
@@ -158,6 +211,8 @@ static RESULT system_id_product_name(SYSTEM_ID_FIELD field, WCHAR* value, NUINT 
             value[9] = L'1';
         }
     }
+    NUINT nameLength = system_id_windows_name_length(length, value);
+    if (nameLength != 0) value[nameLength] = 0;
     return system_id_copy_wide(field, value, output, capacity, required);
 }
 
@@ -170,13 +225,13 @@ static CATALYST_RESULT system_id_registry(SYSTEM_ID_FIELD field, UTF8W output, N
     WCHAR* value;
     DWORD bytes = 0;
     CATMMLIB_POINTERW storage = 0;
-    RESULT result = system_id_read_product(field, key, local, (NUINT) sizeof(local), &value, &bytes, &storage);
+    RESULT result = system_id_read_registry_text(field, key, local, (NUINT) sizeof(local), &value, &bytes, &storage);
     ::LONG closeError = RegCloseKey(key);
     if (status_code_is_success(result.status)) {
         if (closeError != ERROR_SUCCESS) {
             result = RESULT(system_id_win32_status((DWORD) closeError), field, 0x58, 0);
         } else {
-            result = system_id_product_name(field, value, (NUINT) bytes / (NUINT) sizeof(WCHAR), output, capacity, required);
+            result = system_id_copy_registry_text(field, value, (NUINT) bytes / (NUINT) sizeof(WCHAR), output, capacity, required);
         }
     }
     return system_id_release(storage, result, 0x60, required);
@@ -186,3 +241,4 @@ CATALYST_RESULT system_id_platform_get(SYSTEM_ID_FIELD field, UTF8W output, NUIN
     if (field == SYSTEM_ID_FIELD_VERSION) return system_id_kernel_version(field, output, capacity, required);
     return system_id_registry(field, output, capacity, required);
 }
+#endif /* TARGET_PLATFORM_WIN32 */

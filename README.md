@@ -39,7 +39,7 @@ The [compile workflow](.github/workflows/compile.yml) checks C90/C++98 on x86 an
 | [CATTELIB](include/cattelib.h) | `catte` | ASCII, CP1252, UTF-8, and UTF-16LE encoding, decoding, length calculation, and conversion. |
 | [CATMMLIB](include/catmmlib.h) | `catmm` | Memory representations, native allocation, managed heap allocation, resizing, release, and byte operations. |
 | [CATCVLIB](include/catcvlib.h) | `catcv` | Invariant numeric formatting and parsing, hexadecimal, and Base64. |
-| [CATSILIB](include/catsilib.h) | `catsi` | Target system, architecture, name, running version, and distribution. |
+| [CATSILIB](include/catsilib.h) | `catsi` | Target system and architecture, plus the installed product name, version, release label, and edition. |
 | [CATRLLIB](include/catrllib.h) | `catrl` | Set, Map, Array, File, Stream, Queue, Stack, Pool, Registry, HashSet, and HashMap. |
 | [CATSTLIB](include/catstlib.h) | `catst` | Explicitly owned UTF-8 strings, manipulation, and exact comparison. |
 | [CATTRLIB](include/cattrlib.h) | `cattr` | Events, processes, threads, mutexes, semaphores, monitors, and bounded dispatch. |
